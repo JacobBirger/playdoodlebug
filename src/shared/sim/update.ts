@@ -24,6 +24,9 @@ import {
   INKBLOT,
   FIRE,
   STAT_STEP,
+  MARGIN_CELLS,
+  MARGIN_HALF_WIDTH,
+  MARGIN_SURFACE,
   playerSpeed,
   firedCooldown,
 } from './constants';
@@ -98,7 +101,7 @@ const shoot = (s: GameState, rng: Rng): void => {
   });
 };
 
-/** Terrain the player is standing on: glue sticks, staples bite. */
+/** Terrain the player is standing on: glue sticks, staples bite, the live margin shocks (floor 2). */
 const applyTerrainToPlayer = (s: GameState, rng: Rng): void => {
   const p = s.player;
   const c = cellAt(s, Math.floor(p.x / s.cell), Math.floor(p.y / s.cell));
@@ -107,6 +110,15 @@ const applyTerrainToPlayer = (s: GameState, rng: Rng): void => {
     p.hp--;
     p.inv = PLAYER.invFrames;
     for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'ink');
+  }
+  // the electrified red margin rule is a live hazard rail on the ruled-notebook page (surface 1)
+  if (s.surface === MARGIN_SURFACE && p.inv <= 0) {
+    const marginX = MARGIN_CELLS * s.cell;
+    if (Math.abs(p.x - marginX) < p.r + MARGIN_HALF_WIDTH) {
+      p.hp--;
+      p.inv = PLAYER.invFrames;
+      for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'scorch');
+    }
   }
 };
 
@@ -392,9 +404,10 @@ export const update = (game: Game, input: Input): void => {
     return;
   }
 
-  if (input.swap && s.player.hp > 0) {
+  // swap only matters once you hold a second pen
+  if (input.swap && s.player.hp > 0 && s.player.pens.length > 1) {
     s.player.pens.reverse();
-    s.player.gun = s.player.pens[0];
+    s.player.gun = s.player.pens[0]!;
   }
 
   updatePlayer(s, game.rng, input);

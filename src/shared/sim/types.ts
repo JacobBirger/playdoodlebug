@@ -73,8 +73,8 @@ export type Player = {
   inv: number;
   /** the currently-firing pen */
   gun: PenId;
-  /** the two equipped pens; Q swaps which is active (gun) */
-  pens: [PenId, PenId];
+  /** equipped pens (1 or 2); Q swaps which is active (gun). Start with just PENCIL. */
+  pens: PenId[];
   /** fire cooldown countdown in frames */
   fireCd: number;
   /** passive stat levels, indexed by StatId */

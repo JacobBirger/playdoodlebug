@@ -140,3 +140,10 @@ export const BOSS_BASE_HP = 18;
 
 /** Frames the "new page" transition card lingers when entering a floor (~2.3s at 60Hz). */
 export const FLOOR_INTRO_FRAMES = 140;
+
+/** The red margin rule's position (cells from the left) — shared by sim hazard + paper render. */
+export const MARGIN_CELLS = 1.5;
+/** Half-width of the electrified margin's damage band, in px. */
+export const MARGIN_HALF_WIDTH = 7;
+/** The floor surface on which the margin is electrified (Detention, design §5). */
+export const MARGIN_SURFACE = 1;

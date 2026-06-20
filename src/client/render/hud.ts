@@ -66,8 +66,10 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   ctx.font = '13px "Patrick Hand"';
   const bounce = (p.stats[Stat.Bounce] ?? 0) + g.bounces;
   ctx.fillText(p.gun === PenId.Pencil ? `ricochet ×${bounce}` : g.blurb, 12, 68);
-  const other = p.pens[0] === p.gun ? p.pens[1] : p.pens[0];
-  ctx.fillText(`[Q] swap → ${PENS[other].name}`, 12, 84);
+  // only show the swap hint once you carry a second pen
+  const other = p.pens.find((pen) => pen !== p.gun);
+  if (other !== undefined) ctx.fillText(`[Q] swap → ${PENS[other].name}`, 12, 84);
+  else ctx.fillText('one pen — find another in a barracks', 12, 84);
 
   // compact stat readout (only non-zero), bottom-left
   ctx.font = '12px "Patrick Hand"';

@@ -8,7 +8,7 @@ import {
   Phase,
   PenId,
   RoomKind,
-  Stat,
+  STAT_IDS,
   type Dungeon,
   type GameState,
   type Offer,
@@ -32,11 +32,37 @@ const freshPlayer = (cell: number, cols: number, rows: number) => ({
   hp: PLAYER.startHp,
   inv: 0,
   gun: PenId.Pencil,
-  pens: [PenId.Pencil, PenId.Scorch] as [PenId, PenId],
+  pens: [PenId.Pencil] as PenId[], // start with one pen; gain a second from a Barracks
   fireCd: 0,
   stats: [0, 0, 0, 0, 0],
   glue: 0,
 });
+
+const OFFERABLE_PENS: readonly PenId[] = [PenId.Scorch, PenId.InkBlot, PenId.Eraser];
+
+/**
+ * Adjust a Barracks' planned offers to the player's current loadout: any pen the player ALREADY
+ * holds is swapped for an unowned pen (or a fresh stat if every pen is owned). Deterministic from the
+ * room rng, so two clients with the same seed AND the same prior picks see the same notes — but a
+ * pen you took earlier never shows up again. (Fixes "offered SCORCH after I already took SCORCH".)
+ */
+const resolveOffers = (planned: Offer[], owned: PenId[], rng: Rng): Offer[] => {
+  const taken = new Set(owned);
+  return planned.map((o) => {
+    if (o.type !== 'pen' || !taken.has(o.pen)) {
+      if (o.type === 'pen') taken.add(o.pen);
+      return o;
+    }
+    const unowned = OFFERABLE_PENS.filter((p) => !taken.has(p));
+    if (unowned.length > 0) {
+      const pen = rng.pick(unowned);
+      taken.add(pen);
+      return { type: 'pen', pen };
+    }
+    // all pens owned — fall back to a stat
+    return { type: 'stat', stat: rng.pick(STAT_IDS) };
+  });
+};
 
 /**
  * Load the room at the current (floor, roomIndex) cursor into the state: build its grid from the
@@ -63,7 +89,7 @@ export const loadCurrentRoom = (game: Game): void => {
   buildRoom(s, game.rng, s.surface);
 
   if (plan.kind === RoomKind.Barracks) {
-    s.offers = plan.offers ?? [];
+    s.offers = resolveOffers(plan.offers ?? [], s.player.pens, game.rng);
     s.foes = [];
     s.phase = Phase.Barracks;
   } else if (plan.kind === RoomKind.Boss) {
@@ -131,16 +157,18 @@ export const advanceRoom = (game: Game): void => {
 
 /** Apply a Barracks offer to the player, then advance out of the Barracks. */
 export const takeOffer = (game: Game, offer: Offer): void => {
-  const s = game.state;
+  const p = game.state.player;
   if (offer.type === 'stat') {
-    s.player.stats[offer.stat] = (s.player.stats[offer.stat] ?? 0) + 1;
-    if (offer.stat === Stat.Bounce) {
-      // protractor also visibly tops up the equipped pencil's bounce at fire-time (read from stats)
+    p.stats[offer.stat] = (p.stats[offer.stat] ?? 0) + 1;
+  } else if (!p.pens.includes(offer.pen)) {
+    if (p.pens.length < 2) {
+      // gain your second pen
+      p.pens.push(offer.pen);
+    } else {
+      // already holding two: swap the new one into the inactive slot (deliberate loadout choice)
+      const inactive = p.gun === p.pens[0] ? 1 : 0;
+      p.pens[inactive] = offer.pen;
     }
-  } else {
-    // gain a pen: replace the *inactive* slot so you keep a deliberate two-pen loadout
-    const inactive = s.player.gun === s.player.pens[0] ? 1 : 0;
-    s.player.pens[inactive] = offer.pen;
   }
   advanceRoom(game);
 };

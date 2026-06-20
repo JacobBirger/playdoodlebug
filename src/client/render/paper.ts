@@ -4,6 +4,7 @@
  * and two punched binder holes. Everything here is purely cosmetic ground.
  */
 import { PALETTE } from '../../shared/palette';
+import { MARGIN_CELLS } from '../../shared/sim/constants';
 import type { Boil } from './doodle';
 import { wline } from './doodle';
 
@@ -65,12 +66,12 @@ export const drawPaper = (
   ctx.strokeStyle = PALETTE.margin;
   ctx.lineWidth = electrified ? 2 + (Math.sin(frame * 0.5) + 1) * 0.6 : 1.4;
   ctx.globalAlpha = electrified ? 0.85 : 0.6;
-  wline(ctx, b, cell * 1.5, 0, cell * 1.5, h, electrified ? 2.2 : 1.2);
+  wline(ctx, b, cell * MARGIN_CELLS, 0, cell * MARGIN_CELLS, h, electrified ? 2.2 : 1.2);
   if (electrified) {
     // a faint buzzing halo so it reads as a hazard rail
     ctx.globalAlpha = 0.18 + (Math.sin(frame * 0.7) + 1) * 0.08;
     ctx.lineWidth = 6;
-    wline(ctx, b, cell * 1.5, 0, cell * 1.5, h, 3);
+    wline(ctx, b, cell * MARGIN_CELLS, 0, cell * MARGIN_CELLS, h, 3);
   }
   ctx.globalAlpha = 1;
 

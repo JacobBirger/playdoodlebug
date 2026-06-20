@@ -56,6 +56,15 @@ export const spawnFoes = (s: GameState, rng: Rng, floor: number, n: number): voi
   s.foes = foes;
 };
 
+/** Move a flyer freely (ignoring walls — it's airborne), clamped inside the page border. */
+const fly = (s: GameState, f: Foe, nx: number, ny: number): void => {
+  const min = s.cell + f.r;
+  const maxX = (s.cols - 1) * s.cell - f.r;
+  const maxY = (s.rows - 1) * s.cell - f.r;
+  f.x = Math.max(min, Math.min(maxX, nx));
+  f.y = Math.max(min, Math.min(maxY, ny));
+};
+
 const fireAt = (s: GameState, f: Foe, ang: number, speed = FOE_BULLET.speed): void => {
   s.bullets.push({
     x: f.x + Math.cos(ang) * 16,
@@ -96,7 +105,8 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
         f.turn = 40 + rng.range(0, 30);
       }
       const sp = 2.6;
-      moveCircle(s, f, f.x + Math.cos(f.dir) * sp, f.y + Math.sin(f.dir) * sp);
+      // a paper plane is airborne — it flies over cardboard/tape, not around it
+      fly(s, f, f.x + Math.cos(f.dir) * sp, f.y + Math.sin(f.dir) * sp);
       f.ang = f.dir;
       break;
     }
