@@ -1,12 +1,22 @@
 /**
- * Game construction and room transitions. A Game bundles the GameState with its own seeded Rng so
- * the whole simulation is reproducible from a single seed: same seed + same input sequence => same
- * frames, byte for byte. This is what powers the Daily Doodle and replay-based tests.
+ * Game construction and dungeon flow. A Game bundles GameState with its own seeded Rng so the whole
+ * simulation is reproducible from one seed. The run walks the pre-generated Dungeon: enemy rooms
+ * gate on a clear (tear), Barracks present three sticky-notes, Boss rooms gate the floor.
  */
 import { makeRng, type Rng } from './rng';
-import { PenId, type Foe, type GameState } from './types';
-import { PLAYER, FOE } from './constants';
-import { buildRoom, solidAt } from './world';
+import {
+  Phase,
+  PenId,
+  RoomKind,
+  Stat,
+  type Dungeon,
+  type GameState,
+  type Offer,
+} from './types';
+import { PLAYER } from './constants';
+import { generateDungeon } from './gen';
+import { buildRoom } from './world';
+import { spawnFoes, foeCount } from './foes';
 
 export type Game = {
   state: GameState;
@@ -22,79 +32,123 @@ const freshPlayer = (cell: number, cols: number, rows: number) => ({
   hp: PLAYER.startHp,
   inv: 0,
   gun: PenId.Pencil,
+  pens: [PenId.Pencil, PenId.Scorch] as [PenId, PenId],
   fireCd: 0,
+  stats: [0, 0, 0, 0, 0],
+  glue: 0,
 });
 
-/** Spawn n wandering foes at clear, non-adjacent positions (deterministic via rng). */
-export const spawnEnemies = (s: GameState, rng: Rng, n: number): void => {
-  const foes: Foe[] = [];
-  let tries = 0;
-  while (foes.length < n && tries < 400) {
-    tries++;
-    const x = (2 + rng.next() * (s.cols - 4)) * s.cell;
-    const y = (2 + rng.next() * (s.rows - 4)) * s.cell;
-    if (solidAt(s, x, y)) continue;
-    if (Math.hypot(x - s.player.x, y - s.player.y) < s.cell * 3) continue;
-    foes.push({
-      x,
-      y,
-      r: FOE.radius,
-      ang: rng.range(0, Math.PI * 2),
-      dir: rng.range(0, Math.PI * 2),
-      turn: 0,
-      fire: 60 + rng.range(0, 60),
-      dead: false,
-    });
+/**
+ * Load the room at the current (floor, roomIndex) cursor into the state: build its grid from the
+ * room's sub-seed, set surface/kind, and spawn foes (enemy & boss rooms) or present offers
+ * (Barracks). The game's main Rng is re-seeded per room so room contents are stable & isolated.
+ */
+export const loadCurrentRoom = (game: Game): void => {
+  const s = game.state;
+  const floor = s.dungeon.floors[s.floor]!;
+  const plan = floor.rooms[s.roomIndex]!;
+  s.surface = floor.surface;
+  s.roomKind = plan.kind;
+
+  // isolate this room's randomness from a stable sub-seed
+  game.rng = makeRng(plan.seed >>> 0);
+
+  s.bullets = [];
+  s.flames = [];
+  s.inkPools = [];
+  s.parts = [];
+  s.offers = [];
+  s.player.glue = 0;
+
+  buildRoom(s, game.rng, s.surface);
+
+  if (plan.kind === RoomKind.Barracks) {
+    s.offers = plan.offers ?? [];
+    s.foes = [];
+    s.phase = Phase.Barracks;
+  } else if (plan.kind === RoomKind.Boss) {
+    // Phase-2 placeholder: a small squad stands in for the boss (real bosses arrive in Phase 3).
+    spawnFoes(s, game.rng, s.floor, 4 + s.floor);
+    s.phase = Phase.Playing;
+  } else {
+    spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
+    s.phase = Phase.Playing;
   }
-  s.foes = foes;
 };
 
-/** Number of foes for a given room index (early ramp; full floor logic arrives in Phase 2). */
-export const foeCount = (room: number): number => Math.min(2 + room, 6);
-
 export const createGame = (seed: number, cols: number, rows: number, cell: number): Game => {
-  const rng = makeRng(seed);
+  const dungeon: Dungeon = generateDungeon(seed);
   const state: GameState = {
     seed,
     cols,
     rows,
     cell,
+    dungeon,
+    floor: 0,
+    roomIndex: 0,
+    surface: 0,
+    roomKind: RoomKind.Enemy,
     grid: [],
     cardHp: {},
+    fire: {},
     player: freshPlayer(cell, cols, rows),
     bullets: [],
     foes: [],
     flames: [],
+    inkPools: [],
     parts: [],
     exit: null,
-    room: 0,
+    offers: [],
+    depth: 0,
+    phase: Phase.Playing,
     tick: 0,
   };
-  buildRoom(state, rng);
-  spawnEnemies(state, rng, foeCount(state.room));
-  return { state, rng };
+  const game: Game = { state, rng: makeRng(seed) };
+  loadCurrentRoom(game);
+  return game;
 };
 
-/** Advance to the next room (clear -> tear -> regen). Keeps the player, resets transient lists. */
-export const nextRoom = (game: Game): void => {
-  const { state, rng } = game;
-  state.room++;
-  state.bullets = [];
-  state.flames = [];
-  buildRoom(state, rng);
-  spawnEnemies(state, rng, foeCount(state.room));
+/** Advance the cursor to the next room / floor, or declare the run won. */
+export const advanceRoom = (game: Game): void => {
+  const s = game.state;
+  const floor = s.dungeon.floors[s.floor]!;
+  const prevKind = floor.rooms[s.roomIndex]!.kind;
+  if (prevKind === RoomKind.Enemy) s.depth++;
+
+  if (s.roomIndex + 1 < floor.rooms.length) {
+    s.roomIndex++;
+  } else if (s.floor + 1 < s.dungeon.floors.length) {
+    s.floor++;
+    s.roomIndex = 0;
+  } else {
+    s.phase = Phase.Won;
+    return;
+  }
+  loadCurrentRoom(game);
 };
 
-/** Restart the run from room 0 with the same seed (used on death). */
+/** Apply a Barracks offer to the player, then advance out of the Barracks. */
+export const takeOffer = (game: Game, offer: Offer): void => {
+  const s = game.state;
+  if (offer.type === 'stat') {
+    s.player.stats[offer.stat] = (s.player.stats[offer.stat] ?? 0) + 1;
+    if (offer.stat === Stat.Bounce) {
+      // protractor also visibly tops up the equipped pencil's bounce at fire-time (read from stats)
+    }
+  } else {
+    // gain a pen: replace the *inactive* slot so you keep a deliberate two-pen loadout
+    const inactive = s.player.gun === s.player.pens[0] ? 1 : 0;
+    s.player.pens[inactive] = offer.pen;
+  }
+  advanceRoom(game);
+};
+
+/** Restart the run from the very beginning with the same seed (used on death). */
 export const restart = (game: Game): void => {
-  const { state, rng } = game;
-  state.room = 0;
-  state.player.hp = PLAYER.startHp;
-  state.player.inv = 0;
-  state.player.gun = PenId.Pencil;
-  state.bullets = [];
-  state.flames = [];
-  state.parts = [];
-  buildRoom(state, rng);
-  spawnEnemies(state, rng, foeCount(state.room));
+  const s = game.state;
+  s.floor = 0;
+  s.roomIndex = 0;
+  s.depth = 0;
+  s.player = freshPlayer(s.cell, s.cols, s.rows);
+  loadCurrentRoom(game);
 };

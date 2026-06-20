@@ -1,0 +1,78 @@
+/**
+ * Seeded dungeon generation. Produces the WHOLE run up-front from a single seed so that two clients
+ * with the same seed get byte-identical dungeons (the Daily Doodle promise, design §10A).
+ *
+ * Structure per the design (§5): 4 floors with 5 / 7 / 9 / 11 enemy rooms, each floor with one
+ * Barracks (§9) before a Boss room that gates the next page. Each room carries its own sub-seed so
+ * its grid + spawns can be built on demand without re-deriving the whole dungeon.
+ */
+import { makeRng, type Rng } from './rng';
+import {
+  PenId,
+  RoomKind,
+  Stat,
+  STAT_IDS,
+  type Dungeon,
+  type FloorPlan,
+  type Offer,
+  type RoomPlan,
+} from './types';
+
+/** Exact enemy-room ramp, design §5. Index = floor. */
+export const ENEMY_ROOMS_PER_FLOOR = [5, 7, 9, 11] as const;
+export const FLOOR_COUNT = ENEMY_ROOMS_PER_FLOOR.length;
+
+/** Pens that can drop in a Barracks (PENCIL is the starter, so it isn't offered). */
+const OFFERABLE_PENS: readonly PenId[] = [PenId.Scorch, PenId.InkBlot, PenId.Eraser];
+
+/**
+ * Three Barracks offers as a "deliberate mix" (§9): typically one stat, one pen, one wildcard stat.
+ * Deterministic from the supplied rng. We avoid duplicate offers within a single sticky-note set.
+ */
+const rollOffers = (rng: Rng): Offer[] => {
+  const offers: Offer[] = [];
+  const usedStats = new Set<number>();
+
+  const rollStat = (): Offer => {
+    let s = rng.pick(STAT_IDS);
+    let guard = 0;
+    while (usedStats.has(s) && guard++ < 8) s = rng.pick(STAT_IDS);
+    usedStats.add(s);
+    return { type: 'stat', stat: s };
+  };
+
+  offers.push(rollStat());
+  offers.push({ type: 'pen', pen: rng.pick(OFFERABLE_PENS) });
+  // wildcard slot: 60% another stat, 40% another pen
+  offers.push(rng.next() < 0.6 ? rollStat() : { type: 'pen', pen: rng.pick(OFFERABLE_PENS) });
+
+  return offers;
+};
+
+const buildFloor = (rng: Rng, surface: number, enemyRooms: number): FloorPlan => {
+  const rooms: RoomPlan[] = [];
+  for (let i = 0; i < enemyRooms; i++) {
+    rooms.push({ kind: RoomKind.Enemy, seed: rng.state() ^ (rng.int(0xffffffff) >>> 0) });
+  }
+  rooms.push({
+    kind: RoomKind.Barracks,
+    seed: rng.int(0xffffffff) >>> 0,
+    offers: rollOffers(rng),
+  });
+  rooms.push({ kind: RoomKind.Boss, seed: rng.int(0xffffffff) >>> 0 });
+  return { surface, rooms };
+};
+
+export const generateDungeon = (seed: number): Dungeon => {
+  const rng = makeRng(seed);
+  const floors: FloorPlan[] = [];
+  for (let f = 0; f < FLOOR_COUNT; f++) {
+    floors.push(buildFloor(rng, f, ENEMY_ROOMS_PER_FLOOR[f]!));
+  }
+  return { seed, floors };
+};
+
+/** Total enemy rooms across the run — the max possible depth score (5+7+9+11 = 32). */
+export const MAX_DEPTH = ENEMY_ROOMS_PER_FLOOR.reduce((a, b) => a + b, 0);
+
+export { Stat };

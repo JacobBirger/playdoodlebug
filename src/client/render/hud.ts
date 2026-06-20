@@ -1,20 +1,35 @@
 /**
- * HUD + overlays — PORTED from the demo's drawHUD()/drawTitle()/drawGameOver().
- * The HUD speaks the game's voice: "armour" as crumpling tank icons (diegetic health), the current
- * pen named in its colour, and a room counter. Overlays are quiet and disciplined per the contract.
+ * HUD + overlays. The HUD speaks the game's voice: "armour" as crumpling tank icons (diegetic
+ * health), the active pen named in its colour, a compact stat readout, and the page/room you're on.
+ * Overlays (title, Barracks, crumpled, won) stay quiet and disciplined per the contract.
  */
 import { PALETTE } from '../../shared/palette';
 import { PENS } from '../../shared/sim/constants';
-import { PenId, type GameState } from '../../shared/sim/types';
+import { PenId, Stat, RoomKind, type GameState, type Offer } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wline } from './doodle';
 
+const FLOOR_NAMES = ['The Margins', 'Detention', 'The Box Fort', 'The Last Page'];
+const STAT_LABEL: Record<number, string> = {
+  [Stat.MoveSpeed]: 'speed',
+  [Stat.FireRate]: 'fire-rate',
+  [Stat.ShotSpeed]: 'shot-speed',
+  [Stat.Range]: 'range',
+  [Stat.Bounce]: 'bounce',
+};
+
+const penColor = (key: string): string => (key === 'scorch' ? PALETTE.scorch : PALETTE.graphite);
+
+const offerLabel = (o: Offer): string =>
+  o.type === 'pen' ? PENS[o.pen].name : `+1 ${STAT_LABEL[o.stat]}`;
+
 export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): void => {
   const p = s.player;
+  const w = s.cols * s.cell;
   ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.ink;
 
   // health = a row of tank icons that crumple as you lose hp
+  ctx.fillStyle = PALETTE.ink;
   ctx.font = '16px "Patrick Hand"';
   ctx.fillText('armour:', 12, 24);
   for (let i = 0; i < 3; i++) {
@@ -36,24 +51,45 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
     ctx.globalAlpha = 1;
   }
 
-  // current pen + its trait
+  // active pen + its trait
   const g = PENS[p.gun];
-  ctx.fillStyle = g.col === 'graphite' ? PALETTE.graphite : PALETTE.scorch;
+  ctx.fillStyle = penColor(g.col);
   ctx.font = '18px "Gloria Hallelujah"';
   ctx.fillText(g.name, 12, 50);
   ctx.fillStyle = PALETTE.graphite;
   ctx.font = '13px "Patrick Hand"';
-  ctx.fillText(p.gun === PenId.Pencil ? `ricochet ×${g.bounces}` : g.blurb, 12, 68);
-  ctx.fillText('[Q] swap pen', 12, 84);
+  const bounce = (p.stats[Stat.Bounce] ?? 0) + g.bounces;
+  ctx.fillText(p.gun === PenId.Pencil ? `ricochet ×${bounce}` : g.blurb, 12, 68);
+  const other = p.pens[0] === p.gun ? p.pens[1] : p.pens[0];
+  ctx.fillText(`[Q] swap → ${PENS[other].name}`, 12, 84);
 
-  // room + foe counter, top-right
+  // compact stat readout (only non-zero), bottom-left
+  ctx.font = '12px "Patrick Hand"';
+  ctx.fillStyle = PALETTE.graphite;
+  const parts: string[] = [];
+  for (const id of [Stat.MoveSpeed, Stat.FireRate, Stat.ShotSpeed, Stat.Range, Stat.Bounce]) {
+    const lvl = p.stats[id] ?? 0;
+    if (lvl > 0) parts.push(`${STAT_LABEL[id]}+${lvl}`);
+  }
+  if (parts.length) ctx.fillText(parts.join('   '), 12, s.rows * s.cell - 12);
+
+  // page + room, top-right
   ctx.textAlign = 'right';
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = '16px "Patrick Hand"';
-  ctx.fillText('room ' + (s.room + 1), s.cols * s.cell - 12, 24);
+  ctx.font = '16px "Gloria Hallelujah"';
+  ctx.fillText(FLOOR_NAMES[s.floor] ?? `Floor ${s.floor + 1}`, w - 12, 24);
   ctx.fillStyle = PALETTE.graphite;
   ctx.font = '12px "Patrick Hand"';
-  ctx.fillText('foes left: ' + s.foes.length, s.cols * s.cell - 12, 42);
+  const kindLabel =
+    s.roomKind === RoomKind.Barracks
+      ? 'barracks'
+      : s.roomKind === RoomKind.Boss
+        ? 'boss'
+        : `room ${s.roomIndex + 1}`;
+  ctx.fillText(`${kindLabel}   ·   depth ${s.depth}`, w - 12, 42);
+  if (s.roomKind !== RoomKind.Barracks) {
+    ctx.fillText('foes left: ' + s.foes.length, w - 12, 60);
+  }
   ctx.textAlign = 'left';
 };
 
@@ -77,11 +113,59 @@ export const drawTitle = (ctx: CanvasRenderingContext2D, w: number, h: number): 
   ctx.textAlign = 'left';
 };
 
+/** Barracks: three sticky-notes, pick one with 1/2/3 (design §9). */
+export const drawBarracks = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  w: number,
+  h: number,
+  offers: Offer[]
+): void => {
+  ctx.fillStyle = 'rgba(243,239,225,.55)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '26px "Gloria Hallelujah"';
+  ctx.fillText('the desk drawer', w / 2, 64);
+  ctx.font = '14px "Patrick Hand"';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.fillText('peel one sticky-note — press 1, 2 or 3', w / 2, 90);
+
+  const noteW = 150;
+  const gap = 28;
+  const total = offers.length * noteW + (offers.length - 1) * gap;
+  let x = (w - total) / 2;
+  const y = h / 2 - 70;
+  const noteColors = ['#f7e98e', '#bfe3c0', '#f3c0c8'];
+  offers.forEach((o, i) => {
+    ctx.save();
+    ctx.translate(x + noteW / 2, y + 70);
+    ctx.rotate((i - 1) * 0.04);
+    ctx.fillStyle = noteColors[i % noteColors.length]!;
+    ctx.fillRect(-noteW / 2, -70, noteW, 140);
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-noteW / 2, -70, noteW, 140);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = '34px "Gloria Hallelujah"';
+    ctx.fillText(`${i + 1}`, 0, -28);
+    ctx.font = '18px "Gloria Hallelujah"';
+    ctx.fillText(o.type === 'pen' ? 'PEN' : 'STAT', 0, 6);
+    ctx.font = '15px "Patrick Hand"';
+    const label = offerLabel(o);
+    ctx.fillText(label, 0, 38);
+    ctx.restore();
+    void b;
+    x += noteW + gap;
+  });
+  ctx.textAlign = 'left';
+};
+
 export const drawGameOver = (
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  room: number
+  depth: number
 ): void => {
   ctx.fillStyle = 'rgba(243,239,225,.8)';
   ctx.fillRect(0, 0, w, h);
@@ -92,9 +176,22 @@ export const drawGameOver = (
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '18px "Patrick Hand"';
   ctx.fillText(
-    'you reached room ' + (room + 1) + '   —   press R to flatten out and try again',
+    `you cleared ${depth} room${depth === 1 ? '' : 's'} — press R to flatten out and try again`,
     w / 2,
     h / 2 + 26
   );
+  ctx.textAlign = 'left';
+};
+
+export const drawWon = (ctx: CanvasRenderingContext2D, w: number, h: number): void => {
+  ctx.fillStyle = 'rgba(243,239,225,.86)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '44px "Gloria Hallelujah"';
+  ctx.fillText('the last page.', w / 2, h / 2 - 10);
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '18px "Patrick Hand"';
+  ctx.fillText('you reached the hand. press R to begin a new notebook.', w / 2, h / 2 + 26);
   ctx.textAlign = 'left';
 };

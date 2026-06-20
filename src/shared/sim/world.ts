@@ -1,10 +1,10 @@
 /**
- * Grid, collision, and seeded room generation. PORTED from the demo's cell/solidAt/hitsSolid/
- * moveCircle/buildRoom — but generation now takes a seeded Rng instead of Math.random(), so the
- * same seed builds the same room on every client (the Daily Doodle promise).
+ * Grid, collision, and seeded room generation. Collision ported from the demo; generation now takes
+ * a seeded Rng and a floor surface so the same seed builds the same room, and each page (§5) gets
+ * its own terrain flavour.
  */
 import type { Rng } from './rng';
-import { Cell, type CellId, type GameState } from './types';
+import { Cell, isSolidCell, type CellId, type GameState } from './types';
 import { CELL } from './constants';
 
 /** Cell at grid coords; out-of-bounds reads as Tape (solid border) like the demo. */
@@ -13,11 +13,14 @@ export const cellAt = (s: GameState, cx: number, cy: number): CellId => {
   return s.grid[cy]![cx]!;
 };
 
-/** Is the pixel position inside a solid (cardboard or tape) cell? */
-export const solidAt = (s: GameState, px: number, py: number): boolean => {
-  const t = cellAt(s, Math.floor(px / s.cell), Math.floor(py / s.cell));
-  return t === Cell.Cardboard || t === Cell.Tape;
+export const setCell = (s: GameState, cx: number, cy: number, v: CellId): void => {
+  if (cx < 0 || cy < 0 || cx >= s.cols || cy >= s.rows) return;
+  s.grid[cy]![cx] = v;
 };
+
+/** Is the pixel position inside a movement-blocking cell? */
+export const solidAt = (s: GameState, px: number, py: number): boolean =>
+  isSolidCell(cellAt(s, Math.floor(px / s.cell), Math.floor(py / s.cell)));
 
 /** Circle-vs-solid-cells test (axis-separated movement uses this). Ported from demo hitsSolid. */
 export const hitsSolid = (s: GameState, px: number, py: number, r: number): boolean => {
@@ -25,7 +28,7 @@ export const hitsSolid = (s: GameState, px: number, py: number, r: number): bool
     for (let ox = -1; ox <= 1; ox++) {
       const cx = Math.floor(px / s.cell) + ox;
       const cy = Math.floor(py / s.cell) + oy;
-      if (cellAt(s, cx, cy) < 1) continue;
+      if (!isSolidCell(cellAt(s, cx, cy))) continue;
       const rx = cx * s.cell;
       const ry = cy * s.cell;
       const nearX = Math.max(rx, Math.min(px, rx + s.cell));
@@ -51,10 +54,7 @@ export const moveCircle = (
 
 export const cardKey = (cx: number, cy: number): string => `${cx},${cy}`;
 
-/**
- * Damage a cardboard cell by one stage. Returns true if it broke this hit.
- * Particles are spawned by the caller (combat) so this stays free of cosmetic concerns.
- */
+/** Damage a cardboard cell by one stage. Returns true if it broke this hit. */
 export const hitCard = (s: GameState, cx: number, cy: number): boolean => {
   const k = cardKey(cx, cy);
   const hp = (s.cardHp[k] ?? 2) - 1;
@@ -67,14 +67,26 @@ export const hitCard = (s: GameState, cx: number, cy: number): boolean => {
   return false;
 };
 
+/** The pixel-centre of a grid cell (handy for spawn/exit placement). */
+export const cellCenter = (s: GameState, cx: number, cy: number): { x: number; y: number } => ({
+  x: cx * s.cell + s.cell / 2,
+  y: cy * s.cell + s.cell / 2,
+});
+
+const inSpawnSafe = (cols: number, rows: number, x: number, y: number): boolean =>
+  Math.hypot(x - cols / 2, y - rows / 2) < 2.0;
+
 /**
- * Build a fresh room into the state from the seeded rng. Border is tape-steel; a handful of
- * cardboard/steel clusters scatter inward, the spawn centre kept clear. Mirrors the demo's
- * buildRoom but deterministic and side-effect-scoped to `s`.
+ * Build a fresh room into the state from the seeded rng, flavoured by the floor surface (0..3).
+ * Border is tape-steel; clusters of cardboard/steel scatter inward; later surfaces sprinkle the
+ * extra terrain (glue, smudge, staples). The spawn centre is always kept clear.
  */
-export const buildRoom = (s: GameState, rng: Rng): void => {
+export const buildRoom = (s: GameState, rng: Rng, surface: number): void => {
   const { cols, rows } = s;
   s.grid = Array.from({ length: rows }, () => Array<CellId>(cols).fill(Cell.Empty));
+  s.cardHp = {};
+  s.fire = {};
+  s.exit = null;
 
   // border = taped steel
   for (let x = 0; x < cols; x++) {
@@ -86,24 +98,37 @@ export const buildRoom = (s: GameState, rng: Rng): void => {
     s.grid[y]![cols - 1] = Cell.Tape;
   }
 
-  const clusters = 4 + (s.room % 3);
+  // wall clusters — denser & more tape on later (maze) floors
+  const baseClusters = 4 + (s.roomIndex % 3);
+  const clusters = baseClusters + surface; // floor 3 (cardboard maze) is busiest
+  const steelChance = 0.18 + surface * 0.06;
   for (let k = 0; k < clusters; k++) {
     const cx = 3 + rng.int(cols - 6);
     const cy = 2 + rng.int(rows - 4);
     const w = 1 + rng.int(3);
     const h = 1 + rng.int(3);
-    const steel = rng.next() < 0.25;
+    const steel = rng.next() < steelChance;
     for (let y = cy; y < cy + h && y < rows - 1; y++) {
       for (let x = cx; x < cx + w && x < cols - 1; x++) {
-        // keep the centre spawn clear
-        if (Math.hypot(x - cols / 2, y - rows / 2) < 2.0) continue;
+        if (inSpawnSafe(cols, rows, x, y)) continue;
         s.grid[y]![x] = steel ? Cell.Tape : Cell.Cardboard;
       }
     }
   }
 
-  s.cardHp = {};
-  s.exit = null;
+  // extra terrain, scaling in with depth
+  const scatter = (cell: CellId, n: number): void => {
+    for (let i = 0; i < n; i++) {
+      const x = 2 + rng.int(cols - 4);
+      const y = 2 + rng.int(rows - 4);
+      if (inSpawnSafe(cols, rows, x, y)) continue;
+      if (s.grid[y]![x] === Cell.Empty) s.grid[y]![x] = cell;
+    }
+  };
+  scatter(Cell.Smudge, 2 + rng.int(3)); // two-way concealment on every floor
+  if (surface >= 1) scatter(Cell.Glue, 1 + rng.int(3)); // detention onward: spills
+  if (surface >= 1) scatter(Cell.Staples, 1 + rng.int(2 + surface)); // pins, more with depth
+
   s.player.x = (cols / 2) * s.cell;
   s.player.y = (rows / 2) * s.cell;
 };

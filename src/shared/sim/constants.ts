@@ -1,8 +1,9 @@
 /**
  * Tunable sim constants. All gameplay numbers live here so balance passes touch one file and the
- * sim stays free of magic numbers. Values ported from doodlebug-demo.html where applicable.
+ * sim stays free of magic numbers. Base values ported from doodlebug-demo.html; the rest follow the
+ * design doc (§3 pens, §4 stats, §1/§6 terrain, §8 enemies, §11 bosses).
  */
-import { PenId } from './types';
+import { PenId, Stat, type StatId } from './types';
 
 export const CELL = 44;
 
@@ -11,12 +12,13 @@ export const PLAYER = {
   speed: 3.0,
   invFrames: 70, // i-frames after a hit
   startHp: 3,
+  glueSlow: 0.42, // movement multiplier while stuck in glue
+  glueFrames: 30, // how long a glue touch sticks
 } as const;
 
 export const FOE = {
   radius: 13,
   speed: 1.25,
-  /** turret turn-rate toward heading */
   turnLerp: 0.15,
 } as const;
 
@@ -25,14 +27,16 @@ export type PenSpec = {
   bounces: number;
   /** fire cooldown in frames */
   cd: number;
-  /** projectile speed (0 = not a projectile, e.g. flame cone) */
+  /** projectile speed (0 = special, handled in fire logic) */
   speed: number;
+  /** bullet life in frames (range) — for projectile pens */
+  life: number;
   /** palette key for the round */
   col: string;
   blurb: string;
 };
 
-/** Phase-1 pens. Pencil ricochets (bounce stat); Scorch is a short flame cone. */
+/** The full pen roster (design §3). */
 export const PENS: Record<PenId, PenSpec> = {
   [PenId.Pencil]: {
     name: 'PENCIL',
@@ -40,21 +44,53 @@ export const PENS: Record<PenId, PenSpec> = {
     // ~2.2 shots/sec at 60Hz — deliberate cadence so each ricochet shot reads & matters
     cd: 27,
     speed: 7.2,
+    life: 160,
     col: 'graphite',
     blurb: 'ricochet',
   },
   [PenId.Scorch]: {
     name: 'SCORCH',
     bounces: 0,
-    cd: 6,
+    cd: 9,
     speed: 0,
+    life: 0,
     col: 'scorch',
     blurb: 'ignites cardboard',
   },
+  [PenId.InkBlot]: {
+    name: 'INK BLOT',
+    bounces: 0,
+    cd: 40,
+    speed: 3.4, // slow heavy glob
+    life: 120,
+    col: 'ink',
+    blurb: 'splatters — area denial',
+  },
+  [PenId.Eraser]: {
+    name: 'ERASER',
+    bounces: 0,
+    cd: 30,
+    speed: 6.0,
+    life: 90,
+    col: 'graphite',
+    blurb: 'erases cardboard + pierces',
+  },
 };
 
+export const ERASER = {
+  /** foes a single eraser shot rubs out before dying */
+  pierce: 3,
+} as const;
+
+export const INKBLOT = {
+  /** ink pool radius on splatter */
+  radius: 46,
+  life: 280,
+  /** frames between pool damage ticks to a foe inside it */
+  damageEvery: 18,
+} as const;
+
 export const BULLET = {
-  life: 160,
   radius: 3,
 } as const;
 
@@ -64,7 +100,6 @@ export const FOE_BULLET = {
 } as const;
 
 export const SCORCH = {
-  /** flames emitted per shot */
   count: 7,
   spread: 0.7,
   minSpeed: 2,
@@ -72,3 +107,33 @@ export const SCORCH = {
   minLife: 16,
   maxLife: 24,
 } as const;
+
+/** Fire spread (design §1): burning cardboard ignites connected cardboard cell-to-cell. */
+export const FIRE = {
+  /** frames a cell burns before collapsing to Empty */
+  burnFrames: 90,
+  /** at this many frames remaining, the cell tries to ignite its orthogonal cardboard neighbours */
+  spreadAt: 60,
+} as const;
+
+/**
+ * Per-stat effect model. Each level nudges one number. Kept multiplicative/additive and small so a
+ * full build is strong but not degenerate. Visible tank modification is handled in render.
+ */
+export const STAT_STEP: Record<StatId, number> = {
+  [Stat.MoveSpeed]: 0.45, // +px/frame per level
+  [Stat.FireRate]: 0.16, // cooldown *= (1 - step*level), clamped
+  [Stat.ShotSpeed]: 0.9, // +bullet speed per level
+  [Stat.Range]: 0.18, // bullet life *= (1 + step*level)
+  [Stat.Bounce]: 1, // +1 ricochet per level (PENCIL)
+};
+
+/** Derived player movement speed given MoveSpeed stat level. */
+export const playerSpeed = (lvl: number): number => PLAYER.speed + STAT_STEP[Stat.MoveSpeed] * lvl;
+
+/** Derived fire cooldown for a pen given the FireRate stat level (min 4 frames). */
+export const firedCooldown = (baseCd: number, lvl: number): number =>
+  Math.max(4, Math.round(baseCd * (1 - STAT_STEP[Stat.FireRate] * lvl)));
+
+/** Bosses: HP = base × floor (design §11). base chosen per boss in boss module (Phase 3). */
+export const BOSS_BASE_HP = 18;

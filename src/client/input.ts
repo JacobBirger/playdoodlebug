@@ -19,6 +19,7 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   let aimY = 0;
   let swapLatched = false;
   let restartLatched = false;
+  let pickLatched: 0 | 1 | 2 | 3 = 0;
   let started = false;
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -27,6 +28,9 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
     if (k === ' ') e.preventDefault();
     if (k === 'q') swapLatched = true;
     if (k === 'r') restartLatched = true;
+    if (k === '1') pickLatched = 1;
+    if (k === '2') pickLatched = 2;
+    if (k === '3') pickLatched = 3;
     started = true;
   };
   const onKeyUp = (e: KeyboardEvent): void => {
@@ -80,11 +84,13 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
         fire: !!keys[' '],
         swap: swapLatched,
         restart: restartLatched,
+        pick: pickLatched,
         aimX,
         aimY,
       };
       swapLatched = false;
       restartLatched = false;
+      pickLatched = 0;
       return input;
     },
     started: () => started,

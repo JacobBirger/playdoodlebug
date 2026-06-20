@@ -6,10 +6,11 @@ import { PALETTE } from '../../shared/palette';
 import type { GameState } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wcircle } from './doodle';
+import { Phase } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank } from './tank';
-import { drawHUD, drawGameOver, drawTitle } from './hud';
+import { drawHUD, drawGameOver, drawTitle, drawBarracks, drawWon } from './hud';
 import { PLAYER } from '../../shared/sim/constants';
 
 const partColor = (key: string): string => {
@@ -40,7 +41,7 @@ export const renderScene = (
   const w = s.cols * s.cell;
   const h = s.rows * s.cell;
 
-  drawPaper(ctx, b, { cell: s.cell, w, h });
+  drawPaper(ctx, b, { cell: s.cell, w, h, surface: s.surface, frame: b.frame });
   drawWalls(ctx, b, s);
 
   // exit tear
@@ -61,6 +62,17 @@ export const renderScene = (
     ctx.textAlign = 'left';
     ctx.restore();
   }
+
+  // ink pools (area denial — black out the ground; drawn under bullets/foes)
+  for (const pool of s.inkPools) {
+    const fade = Math.min(1, pool.life / 60) * 0.6;
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.arc(pool.x, pool.y, pool.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 
   // flames
   for (const fl of s.flames) {
@@ -114,12 +126,15 @@ export const renderScene = (
         s.player.ang,
         s.player.tang,
         PALETTE.ink,
-        PLAYER.startHp - s.player.hp
+        PLAYER.startHp - s.player.hp,
+        s.player.stats
       );
     }
   }
 
   drawHUD(ctx, b, s);
   if (!flags.started) drawTitle(ctx, w, h);
-  if (s.player.hp <= 0) drawGameOver(ctx, w, h, s.room);
+  else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s.offers);
+  else if (s.phase === Phase.Won) drawWon(ctx, w, h);
+  else if (s.phase === Phase.Dead) drawGameOver(ctx, w, h, s.depth);
 };

@@ -9,9 +9,7 @@
 import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
 import { createGame, type Game } from '../shared/sim/state';
-import { update } from '../shared/sim/update';
-import { buildRoom } from '../shared/sim/world';
-import { spawnEnemies, foeCount } from '../shared/sim/state';
+import { update, refitRoom } from '../shared/sim/update';
 import { attachInput, type InputController } from './input';
 
 const CELL = 44;
@@ -58,8 +56,7 @@ export const boot = (canvas: HTMLCanvasElement): GameHandle => {
     if (next.cols !== dims.cols || next.rows !== dims.rows) {
       game.state.cols = next.cols;
       game.state.rows = next.rows;
-      buildRoom(game.state, game.rng);
-      spawnEnemies(game.state, game.rng, foeCount(game.state.room));
+      refitRoom(game);
     }
     dims = next;
   };
