@@ -372,6 +372,7 @@ export const refitRoom = (game: Game): void => {
 export const update = (game: Game, input: Input): void => {
   const s = game.state;
   s.tick++;
+  if (s.floorIntro > 0) s.floorIntro--;
 
   if (s.phase === Phase.Won) return;
 

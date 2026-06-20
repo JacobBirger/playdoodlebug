@@ -10,6 +10,12 @@ import type { Boil } from './doodle';
 import { wline } from './doodle';
 
 const FLOOR_NAMES = ['The Margins', 'Detention', 'The Box Fort', 'The Last Page'];
+const FLOOR_SUBTITLES = [
+  'graph paper — learn the ricochet',
+  'ruled notebook — mind the live red margin',
+  'corrugated cardboard — a real box fort',
+  'scorched foolscap — everything burns',
+];
 const STAT_LABEL: Record<number, string> = {
   [Stat.MoveSpeed]: 'speed',
   [Stat.FireRate]: 'fire-rate',
@@ -90,6 +96,48 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   if (s.roomKind !== RoomKind.Barracks) {
     ctx.fillText('foes left: ' + s.foes.length, w - 12, 60);
   }
+  ctx.textAlign = 'left';
+};
+
+/**
+ * The "new page" transition card: page number + name + subtitle, fading as the timer runs down so a
+ * floor change reads as a real event (each floor is a different sheet of the notebook, design §5).
+ */
+export const drawFloorIntro = (
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  floor: number,
+  framesLeft: number,
+  totalFrames: number
+): void => {
+  // ease in for the first ~25%, hold, then fade out over the last ~40%
+  const t = framesLeft / totalFrames;
+  const alpha = t > 0.6 ? (1 - t) / 0.4 : Math.min(1, t / 0.4);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.fillStyle = 'rgba(243,239,225,.72)';
+  ctx.fillRect(0, h / 2 - 86, w, 172);
+  ctx.strokeStyle = PALETTE.margin;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, h / 2 - 86);
+  ctx.lineTo(w, h / 2 - 86);
+  ctx.moveTo(0, h / 2 + 86);
+  ctx.lineTo(w, h / 2 + 86);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '16px "Patrick Hand"';
+  ctx.fillText(`page ${floor + 1}`, w / 2, h / 2 - 44);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '40px "Gloria Hallelujah"';
+  ctx.fillText(FLOOR_NAMES[floor] ?? `Floor ${floor + 1}`, w / 2, h / 2 + 2);
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '15px "Patrick Hand"';
+  ctx.fillText(FLOOR_SUBTITLES[floor] ?? '', w / 2, h / 2 + 40);
+  ctx.restore();
   ctx.textAlign = 'left';
 };
 

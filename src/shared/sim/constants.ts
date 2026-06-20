@@ -137,3 +137,6 @@ export const firedCooldown = (baseCd: number, lvl: number): number =>
 
 /** Bosses: HP = base × floor (design §11). base chosen per boss in boss module (Phase 3). */
 export const BOSS_BASE_HP = 18;
+
+/** Frames the "new page" transition card lingers when entering a floor (~2.3s at 60Hz). */
+export const FLOOR_INTRO_FRAMES = 140;

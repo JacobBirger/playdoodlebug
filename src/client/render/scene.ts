@@ -10,8 +10,8 @@ import { Phase } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank } from './tank';
-import { drawHUD, drawGameOver, drawTitle, drawBarracks, drawWon } from './hud';
-import { PLAYER } from '../../shared/sim/constants';
+import { drawHUD, drawGameOver, drawTitle, drawBarracks, drawWon, drawFloorIntro } from './hud';
+import { PLAYER, FLOOR_INTRO_FRAMES } from '../../shared/sim/constants';
 
 const partColor = (key: string): string => {
   switch (key) {
@@ -137,4 +137,5 @@ export const renderScene = (
   else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s.offers);
   else if (s.phase === Phase.Won) drawWon(ctx, w, h);
   else if (s.phase === Phase.Dead) drawGameOver(ctx, w, h, s.depth);
+  else if (s.floorIntro > 0) drawFloorIntro(ctx, w, h, s.floor, s.floorIntro, FLOOR_INTRO_FRAMES);
 };

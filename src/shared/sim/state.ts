@@ -13,7 +13,7 @@ import {
   type GameState,
   type Offer,
 } from './types';
-import { PLAYER } from './constants';
+import { PLAYER, FLOOR_INTRO_FRAMES } from './constants';
 import { generateDungeon } from './gen';
 import { buildRoom } from './world';
 import { spawnFoes, foeCount } from './foes';
@@ -101,6 +101,7 @@ export const createGame = (seed: number, cols: number, rows: number, cell: numbe
     offers: [],
     depth: 0,
     phase: Phase.Playing,
+    floorIntro: FLOOR_INTRO_FRAMES,
     tick: 0,
   };
   const game: Game = { state, rng: makeRng(seed) };
@@ -120,6 +121,7 @@ export const advanceRoom = (game: Game): void => {
   } else if (s.floor + 1 < s.dungeon.floors.length) {
     s.floor++;
     s.roomIndex = 0;
+    s.floorIntro = FLOOR_INTRO_FRAMES; // announce the new page
   } else {
     s.phase = Phase.Won;
     return;
@@ -149,6 +151,7 @@ export const restart = (game: Game): void => {
   s.floor = 0;
   s.roomIndex = 0;
   s.depth = 0;
+  s.floorIntro = FLOOR_INTRO_FRAMES;
   s.player = freshPlayer(s.cell, s.cols, s.rows);
   loadCurrentRoom(game);
 };

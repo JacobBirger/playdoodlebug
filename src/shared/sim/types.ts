@@ -266,6 +266,8 @@ export type GameState = {
   /** total enemy rooms cleared this run — the depth score */
   depth: number;
   phase: PhaseId;
+  /** frames remaining on the "new page" transition card (0 = not showing) */
+  floorIntro: number;
   /** monotonically increasing sim tick — drives any time-based determinism */
   tick: number;
 };
