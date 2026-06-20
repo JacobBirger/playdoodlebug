@@ -27,6 +27,7 @@ const TILE_LABEL: Record<number, string> = {
   [Tile.Smudge]: 'smudge',
   [Tile.Glue]: 'glue',
   [Tile.Staples]: 'staples',
+  [Tile.Tear]: 'tear (exit)',
   [Tile.EnemyScribble]: 'scribble-tank',
   [Tile.EnemySpiral]: 'spiral turret',
   [Tile.EnemyPlane]: 'paper plane',
@@ -39,13 +40,15 @@ const TILE_FILL: Record<number, string> = {
   [Tile.Smudge]: 'rgba(90,90,90,0.35)',
   [Tile.Glue]: 'rgba(210,170,70,0.5)',
   [Tile.Staples]: '#5a5a5a',
+  [Tile.Tear]: 'rgba(31,42,82,0.15)',
   [Tile.EnemyScribble]: '#46603a',
   [Tile.EnemySpiral]: '#46603a',
   [Tile.EnemyPlane]: '#46603a',
   [Tile.EnemySpitwad]: '#46603a',
 };
-/** A short glyph drawn on each enemy tile so the kinds read apart in the grid. */
+/** A short glyph drawn on enemy/tear tiles so they read apart in the grid. */
 const TILE_GLYPH: Record<number, string> = {
+  [Tile.Tear]: '↯',
   [Tile.EnemyScribble]: '✷',
   [Tile.EnemySpiral]: '✺',
   [Tile.EnemyPlane]: '➤',
@@ -116,8 +119,8 @@ export const RoomEditor = ({
       <div className="editor-card">
         <h2 className="overlay-title">draw a room</h2>
         <p className="editor-hint">
-          paint the page, place at least one enemy, then submit. top-voted rooms enter the dungeon —
-          credited to you.
+          paint the page, place at least one enemy and one tear (the exit — must be reachable), then
+          playtest &amp; submit. top-voted rooms enter the dungeon, credited to you.
         </p>
 
         <div className="editor-tools">

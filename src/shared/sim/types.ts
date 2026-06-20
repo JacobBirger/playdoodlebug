@@ -313,6 +313,8 @@ export type GameState = {
   inkPools: InkPool[];
   parts: Particle[];
   exit: Exit;
+  /** in a community room, the author-placed tear position; the exit appears here on clear (else null) */
+  authoredTear: { x: number; y: number } | null;
   /** the Barracks offers currently presented (when roomKind === Barracks) */
   offers: Offer[];
   /** total enemy rooms cleared this run — the depth score */

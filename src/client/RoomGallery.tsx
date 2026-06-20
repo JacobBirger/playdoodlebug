@@ -19,6 +19,7 @@ const TILE_FILL: Record<number, string> = {
   [Tile.Smudge]: 'rgba(90,90,90,0.35)',
   [Tile.Glue]: 'rgba(210,170,70,0.5)',
   [Tile.Staples]: '#5a5a5a',
+  [Tile.Tear]: 'rgba(31,42,82,0.4)',
   [Tile.EnemyScribble]: '#46603a',
   [Tile.EnemySpiral]: '#46603a',
   [Tile.EnemyPlane]: '#46603a',

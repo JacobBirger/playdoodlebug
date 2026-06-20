@@ -10,6 +10,7 @@ import { Cell, type Foe, type GameState } from './types';
 import {
   ROOM_COLS,
   ROOM_ROWS,
+  Tile,
   deserializeRoom,
   enemyTileToFoeKind,
   isEnemyTile,
@@ -46,6 +47,7 @@ export const stampRoom = (
   const offY = Math.max(1, Math.floor((rows - ROOM_ROWS) / 2));
 
   const foes: Foe[] = [];
+  let tear: { x: number; y: number } | null = null;
   for (let ry = 0; ry < ROOM_ROWS; ry++) {
     for (let rx = 0; rx < ROOM_COLS; rx++) {
       const gx = offX + rx;
@@ -56,10 +58,16 @@ export const stampRoom = (
         foes.push(makeAuthoredFoe(enemyTileToFoeKind(tile), gx, gy, s.cell, rng));
         continue;
       }
+      if (tile === Tile.Tear) {
+        // remember the author's exit; placed once the room is cleared (updateExit reads this)
+        tear = { x: gx * s.cell + s.cell / 2, y: gy * s.cell + s.cell / 2 };
+        continue;
+      }
       const cell = tileToCell(tile);
       if (cell !== null && cell !== Cell.Empty) s.grid[gy]![gx] = cell;
     }
   }
+  s.authoredTear = tear;
 
   // keep the player's spawn (room centre) clear
   const pcx = Math.floor(cols / 2);

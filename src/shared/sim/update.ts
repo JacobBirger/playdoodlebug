@@ -459,17 +459,22 @@ const roomCleared = (s: GameState): boolean =>
 const updateExit = (game: Game): void => {
   const s = game.state;
   if (roomCleared(s) && !s.exit) {
-    let ex = (2 + game.rng.next() * (s.cols - 4)) * s.cell;
-    let ey = (2 + game.rng.next() * (s.rows - 4)) * s.cell;
-    let t = 0;
-    while (solidAt(s, ex, ey) && t < 200) {
-      ex = (2 + game.rng.next() * (s.cols - 4)) * s.cell;
-      ey = (2 + game.rng.next() * (s.rows - 4)) * s.cell;
-      t++;
+    if (s.authoredTear) {
+      // a community room dictates its own exit: use the author-placed tear
+      s.exit = { x: s.authoredTear.x, y: s.authoredTear.y, r: 20 };
+    } else {
+      let ex = (2 + game.rng.next() * (s.cols - 4)) * s.cell;
+      let ey = (2 + game.rng.next() * (s.rows - 4)) * s.cell;
+      let t = 0;
+      while (solidAt(s, ex, ey) && t < 200) {
+        ex = (2 + game.rng.next() * (s.cols - 4)) * s.cell;
+        ey = (2 + game.rng.next() * (s.rows - 4)) * s.cell;
+        t++;
+      }
+      s.exit = { x: ex, y: ey, r: 20 };
     }
-    s.exit = { x: ex, y: ey, r: 20 };
     // mark the tear in the grid so it reads as a real hole and bullets cross it
-    setCell(s, Math.floor(ex / s.cell), Math.floor(ey / s.cell), Cell.Tear);
+    setCell(s, Math.floor(s.exit.x / s.cell), Math.floor(s.exit.y / s.cell), Cell.Tear);
   }
   if (s.exit && s.player.hp > 0) {
     const dx = s.exit.x - s.player.x;

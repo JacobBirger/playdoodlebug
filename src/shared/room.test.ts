@@ -45,13 +45,44 @@ describe('community room model', () => {
     expect(validateRoom(r).ok).toBe(false);
   });
 
-  it('accepts a sensible room (open floor + a few enemies)', () => {
+  it('accepts a sensible room (open floor + a few enemies + a reachable tear)', () => {
     const r = emptyRoom();
     r.tiles[2]![2] = Tile.EnemyScribble;
     r.tiles[3]![6] = Tile.EnemyScribble;
     r.tiles[5]![5] = Tile.Cardboard;
     r.tiles[5]![6] = Tile.Cardboard;
+    r.tiles[8]![8] = Tile.Tear;
     expect(validateRoom(r).ok).toBe(true);
+  });
+
+  it('rejects a room with no tear (no exit)', () => {
+    const r = emptyRoom();
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/tear|exit/i);
+  });
+
+  it('rejects more than one tear', () => {
+    const r = emptyRoom();
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[4]![4] = Tile.Tear;
+    r.tiles[6]![6] = Tile.Tear;
+    expect(validateRoom(r).ok).toBe(false);
+  });
+
+  it('rejects a tear walled off behind tape (exit unreachable)', () => {
+    const r = emptyRoom();
+    r.tiles[6]![8] = Tile.EnemyScribble; // reachable enemy out in the open
+    // box the tear into the top-left corner with tape
+    for (let i = 0; i < 4; i++) {
+      r.tiles[3]![i] = Tile.Tape;
+      r.tiles[i]![3] = Tile.Tape;
+    }
+    r.tiles[1]![1] = Tile.Tear; // sealed inside the corner
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/tear|exit/i);
   });
 
   it('rejects a softlock: the spawn boxed in by tape', () => {
@@ -98,6 +129,7 @@ describe('community room model', () => {
       r.tiles[cy + dy]![cx + dx] = Tile.Cardboard; // breakable ring — still escapable
     }
     r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[8]![8] = Tile.Tear;
     expect(validateRoom(r).ok).toBe(true);
   });
 });

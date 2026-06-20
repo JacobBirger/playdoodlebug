@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, loadCurrentRoom, type PoolRoom } from './state';
 import { stampSerializedRoom } from './ugc';
+import { update } from './update';
 import { makeRng } from './rng';
+import { emptyInput } from './types';
 import { emptyRoom, serializeRoom, Tile } from '../room';
 
 const COLS = 20;
@@ -14,17 +16,29 @@ const sampleRoom = (): string => {
   r.tiles[3]![6] = Tile.EnemyScribble;
   r.tiles[5]![5] = Tile.Cardboard;
   r.tiles[5]![6] = Tile.Tape;
+  r.tiles[8]![8] = Tile.Tear;
   return serializeRoom(r);
 };
 
 describe('UGC injection', () => {
-  it('stampSerializedRoom lays terrain, spawns enemies, and sets the author credit', () => {
+  it('stampSerializedRoom lays terrain, spawns enemies, sets the credit + the author tear', () => {
     const game = createGame(1, COLS, ROWS, CELL);
     stampSerializedRoom(game.state, sampleRoom(), 'snoozer', makeRng(7));
     expect(game.state.roomAuthor).toBe('snoozer');
-    expect(game.state.foes.length).toBe(2); // two enemy markers
-    // border is tape
-    expect(game.state.grid[0]![0]).toBe(2);
+    expect(game.state.foes.length).toBe(2); // two enemy markers (tear is not a foe)
+    expect(game.state.authoredTear).not.toBeNull(); // the author's exit was captured
+    expect(game.state.grid[0]![0]).toBe(2); // border is tape
+  });
+
+  it('the exit appears at the AUTHORED tear once a community room is cleared', () => {
+    const game = createGame(1, COLS, ROWS, CELL);
+    stampSerializedRoom(game.state, sampleRoom(), 'snoozer', makeRng(7));
+    const tear = game.state.authoredTear!;
+    game.state.foes = []; // simulate a clear
+    update(game, emptyInput());
+    expect(game.state.exit).not.toBeNull();
+    expect(game.state.exit!.x).toBe(tear.x);
+    expect(game.state.exit!.y).toBe(tear.y);
   });
 
   it('preserves the authored enemy KIND through serialize -> inject', () => {

@@ -98,6 +98,7 @@ export const loadCurrentRoom = (game: Game): void => {
   s.offers = [];
   s.boss = null;
   s.roomAuthor = null;
+  s.authoredTear = null;
   s.player.glue = 0;
 
   // sandbox: every room is the author's room (re-stamped on clear) so they can keep testing it
@@ -182,6 +183,7 @@ export const createGame = (
     inkPools: [],
     parts: [],
     exit: null,
+    authoredTear: null,
     offers: [],
     depth: 0,
     phase: Phase.Playing,

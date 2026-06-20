@@ -44,6 +44,7 @@ export const PAINTABLE_TILES: readonly TileId[] = [
   Tile.Smudge,
   Tile.Glue,
   Tile.Staples,
+  Tile.Tear,
   Tile.EnemyScribble,
   Tile.EnemySpiral,
   Tile.EnemyPlane,
@@ -116,39 +117,49 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   let enemies = 0;
   let open = 0;
   let solid = 0;
+  let tears = 0;
   for (const row of room.tiles) {
     for (const t of row) {
       if (isEnemyTile(t)) enemies++;
+      else if (t === Tile.Tear) tears++;
       else if (t === Tile.Empty || t === Tile.Smudge) open++;
       else if (t === Tile.Tape || t === Tile.Cardboard) solid++;
     }
   }
   if (enemies < 1) return { ok: false, reason: 'place at least one enemy' };
   if (enemies > 12) return { ok: false, reason: 'too many enemies (max 12)' };
+  if (tears < 1) return { ok: false, reason: 'place a tear — the room needs an exit' };
+  if (tears > 1) return { ok: false, reason: 'place exactly one tear' };
   const total = ROOM_COLS * ROOM_ROWS;
   if (open < total * 0.35) return { ok: false, reason: 'leave more open floor to move' };
   if (solid > total * 0.5) return { ok: false, reason: 'too many walls' };
 
-  // Anti-softlock: from the player's spawn (room centre) you must be able to REACH every enemy.
-  // Tape-steel and staples are hard blockers; cardboard is breakable (you can shoot through it) so
-  // it counts as reachable. Prevents walling yourself in or fencing off an enemy you can never clear.
+  // Anti-softlock: from the player's spawn (room centre) you must be able to REACH every enemy AND
+  // the tear (the exit). Tape-steel and staples are hard blockers; cardboard is breakable (you can
+  // shoot through it) so it counts as reachable. Prevents walling yourself in, fencing off an enemy
+  // you can never clear, or hiding the exit behind steel.
   const reach = reachability(room);
   if (!reach.spawnOpen) return { ok: false, reason: "don't block the centre — that's your spawn" };
   if (!reach.allEnemiesReachable) {
     return { ok: false, reason: 'an enemy is walled off — every enemy must be reachable' };
   }
+  if (!reach.tearReachable) {
+    return { ok: false, reason: 'the tear is walled off — the exit must be reachable' };
+  }
   return { ok: true };
 };
 
-/** Reachability of enemies + spawn from the room centre, treating only Tape/Staples as hard walls. */
+/** Reachability of enemies + spawn + tear from the room centre, treating only Tape/Staples as walls. */
 const reachability = (
   room: AuthoredRoom
-): { spawnOpen: boolean; allEnemiesReachable: boolean } => {
+): { spawnOpen: boolean; allEnemiesReachable: boolean; tearReachable: boolean } => {
   const cx = Math.floor(ROOM_COLS / 2);
   const cy = Math.floor(ROOM_ROWS / 2);
   const hardWall = (t: TileId): boolean => t === Tile.Tape || t === Tile.Staples;
 
-  if (hardWall(room.tiles[cy]![cx]!)) return { spawnOpen: false, allEnemiesReachable: false };
+  if (hardWall(room.tiles[cy]![cx]!)) {
+    return { spawnOpen: false, allEnemiesReachable: false, tearReachable: false };
+  }
 
   const seen = Array.from({ length: ROOM_ROWS }, () => Array<boolean>(ROOM_COLS).fill(false));
   const stack: Array<[number, number]> = [[cx, cy]];
@@ -172,12 +183,15 @@ const reachability = (
   }
 
   let allEnemiesReachable = true;
+  let tearReachable = true;
   for (let y = 0; y < ROOM_ROWS; y++) {
     for (let x = 0; x < ROOM_COLS; x++) {
-      if (isEnemyTile(room.tiles[y]![x]!) && !seen[y]![x]) allEnemiesReachable = false;
+      const t = room.tiles[y]![x]!;
+      if (isEnemyTile(t) && !seen[y]![x]) allEnemiesReachable = false;
+      if (t === Tile.Tear && !seen[y]![x]) tearReachable = false;
     }
   }
-  return { spawnOpen: true, allEnemiesReachable };
+  return { spawnOpen: true, allEnemiesReachable, tearReachable };
 };
 
 /** Map an enemy tile to its FoeKind id (FoeKind values are stable: Scribble 0, Spiral 1, Plane 2, Spitwad 3). */
