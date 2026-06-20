@@ -4,8 +4,8 @@
  * Overlays (title, Barracks, crumpled, won) stay quiet and disciplined per the contract.
  */
 import { PALETTE } from '../../shared/palette';
-import { PENS } from '../../shared/sim/constants';
-import { PenId, Stat, RoomKind, type GameState, type Offer } from '../../shared/sim/types';
+import { PENS, clipSize, reloadFrames } from '../../shared/sim/constants';
+import { PenId, Stat, RoomKind, type GameState, type Offer, type Player } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wline } from './doodle';
 
@@ -22,9 +22,43 @@ const STAT_LABEL: Record<number, string> = {
   [Stat.ShotSpeed]: 'shot-speed',
   [Stat.Range]: 'range',
   [Stat.Bounce]: 'bounce',
+  [Stat.ClipSize]: 'clip',
+  [Stat.Reload]: 'reload',
 };
 
 const penColor = (key: string): string => (key === 'scorch' ? PALETTE.scorch : PALETTE.graphite);
+
+/** PENCIL ammo: a row of lead pips when loaded, or a depleting "reloading…" bar mid-reload. */
+const drawAmmo = (ctx: CanvasRenderingContext2D, p: Player, clip: number): void => {
+  const y = 86;
+  if (p.reload > 0) {
+    // reloading bar (fills back up as the reload completes)
+    const total = reloadFrames(p.stats[Stat.Reload] ?? 0);
+    const frac = 1 - p.reload / total;
+    ctx.fillStyle = PALETTE.graphite;
+    ctx.font = '12px "Patrick Hand"';
+    ctx.fillText('reloading', 12, y + 4);
+    const bx = 78;
+    const bw = 90;
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, y - 7, bw, 9);
+    ctx.fillStyle = PALETTE.scorch;
+    ctx.fillRect(bx, y - 7, bw * frac, 9);
+    return;
+  }
+  // lead pips
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '12px "Patrick Hand"';
+  ctx.fillText('lead', 12, y + 4);
+  const max = Math.round(clip);
+  for (let i = 0; i < max; i++) {
+    const px = 48 + i * 9;
+    if (px > 48 + 18 * 9) break; // don't overflow with huge clips
+    ctx.fillStyle = i < p.ammo ? PALETTE.ink : 'rgba(31,42,82,0.2)';
+    ctx.fillRect(px, y - 6, 5, 9);
+  }
+};
 
 const offerLabel = (o: Offer): string =>
   o.type === 'pen' ? PENS[o.pen].name : `+1 ${STAT_LABEL[o.stat]}`;
@@ -66,16 +100,29 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   ctx.font = '13px "Patrick Hand"';
   const bounce = (p.stats[Stat.Bounce] ?? 0) + g.bounces;
   ctx.fillText(p.gun === PenId.Pencil ? `ricochet ×${bounce}` : g.blurb, 12, 68);
+  // PENCIL ammo indicator: a row of "lead" pips, or a reloading bar
+  if (p.gun === PenId.Pencil) {
+    drawAmmo(ctx, p, clipSize(p.stats[Stat.ClipSize] ?? 0));
+  }
+
   // only show the swap hint once you carry a second pen
   const other = p.pens.find((pen) => pen !== p.gun);
-  if (other !== undefined) ctx.fillText(`[Q] swap → ${PENS[other].name}`, 12, 84);
-  else ctx.fillText('one pen — find another in a barracks', 12, 84);
+  if (other !== undefined) ctx.fillText(`[Q] swap → ${PENS[other].name}`, 12, 104);
+  else ctx.fillText('one pen — find another in a barracks', 12, 104);
 
   // compact stat readout (only non-zero), bottom-left
   ctx.font = '12px "Patrick Hand"';
   ctx.fillStyle = PALETTE.graphite;
   const parts: string[] = [];
-  for (const id of [Stat.MoveSpeed, Stat.FireRate, Stat.ShotSpeed, Stat.Range, Stat.Bounce]) {
+  for (const id of [
+    Stat.MoveSpeed,
+    Stat.FireRate,
+    Stat.ShotSpeed,
+    Stat.Range,
+    Stat.Bounce,
+    Stat.ClipSize,
+    Stat.Reload,
+  ]) {
     const lvl = p.stats[id] ?? 0;
     if (lvl > 0) parts.push(`${STAT_LABEL[id]}+${lvl}`);
   }

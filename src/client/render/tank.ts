@@ -54,6 +54,23 @@ const drawStatDoodles = (ctx: CanvasRenderingContext2D, b: Boil, stats: number[]
     ctx.arc(0, 0, 11, Math.PI, Math.PI * 2);
     ctx.stroke();
   }
+  // CLIP SIZE — extra lead stacked on the hull (little dots)
+  const clip = stats[Stat.ClipSize] ?? 0;
+  if (clip > 0) {
+    ctx.fillStyle = PALETTE.ink;
+    for (let i = 0; i < Math.min(clip, 3); i++) {
+      ctx.beginPath();
+      ctx.arc(-9 + i * 4, -7, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // RELOAD — a little sharpener crank on the back-left corner
+  if ((stats[Stat.Reload] ?? 0) > 0) {
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1.4;
+    wline(ctx, b, -13, 6, -16, 9, 1);
+    wline(ctx, b, -16, 9, -13, 9, 1);
+  }
 };
 
 /** crumple = (startHp - hp): 0 crisp .. higher = more damage scribbles across the hull. */

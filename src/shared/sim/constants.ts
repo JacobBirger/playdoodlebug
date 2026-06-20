@@ -126,7 +126,16 @@ export const STAT_STEP: Record<StatId, number> = {
   [Stat.ShotSpeed]: 0.9, // +bullet speed per level
   [Stat.Range]: 0.18, // bullet life *= (1 + step*level)
   [Stat.Bounce]: 1, // +1 ricochet per level (PENCIL)
+  [Stat.ClipSize]: 2, // +2 rounds in the magazine per level (PENCIL)
+  [Stat.Reload]: 0.18, // reload time *= (1 - step*level), clamped
 };
+
+/**
+ * PENCIL magazine: fire a clip, then a forced reload. Ammo is UNLIMITED overall — this is just a
+ * clip you reload. Other pens don't use a magazine (they're stream/heavy shots on their own cd).
+ */
+export const PENCIL_CLIP_BASE = 7;
+export const PENCIL_RELOAD_BASE = 60; // ~1s at 60Hz
 
 /** Derived player movement speed given MoveSpeed stat level. */
 export const playerSpeed = (lvl: number): number => PLAYER.speed + STAT_STEP[Stat.MoveSpeed] * lvl;
@@ -134,6 +143,13 @@ export const playerSpeed = (lvl: number): number => PLAYER.speed + STAT_STEP[Sta
 /** Derived fire cooldown for a pen given the FireRate stat level (min 4 frames). */
 export const firedCooldown = (baseCd: number, lvl: number): number =>
   Math.max(4, Math.round(baseCd * (1 - STAT_STEP[Stat.FireRate] * lvl)));
+
+/** PENCIL magazine size given the ClipSize stat level. */
+export const clipSize = (lvl: number): number => PENCIL_CLIP_BASE + STAT_STEP[Stat.ClipSize] * lvl;
+
+/** PENCIL reload duration (frames) given the Reload stat level (min 18 frames). */
+export const reloadFrames = (lvl: number): number =>
+  Math.max(18, Math.round(PENCIL_RELOAD_BASE * (1 - STAT_STEP[Stat.Reload] * lvl)));
 
 /**
  * Bosses: HP = base × floor (design §11). base tuned so a boss is tense, not a slog: at ~2.2

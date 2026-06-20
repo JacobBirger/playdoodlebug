@@ -31,6 +31,8 @@ import {
   MARGIN_SURFACE,
   playerSpeed,
   firedCooldown,
+  clipSize,
+  reloadFrames,
 } from './constants';
 import { buildRoom, cardKey, cellAt, hitCard, moveCircle, setCell, solidAt } from './world';
 import { spawnFoes, foeCount, stepFoe } from './foes';
@@ -91,6 +93,12 @@ const killFoe = (
 const shoot = (s: GameState, rng: Rng): void => {
   const p = s.player;
   if (p.hp <= 0 || p.fireCd > 0) return;
+  // PENCIL fires from a magazine: no firing mid-reload, and the last round triggers the reload.
+  if (p.gun === PenId.Pencil) {
+    if (p.reload > 0 || p.ammo <= 0) return;
+    p.ammo--;
+    if (p.ammo <= 0) p.reload = reloadFrames(p.stats[Stat.Reload] ?? 0);
+  }
   const g = PENS[p.gun];
   p.fireCd = firedCooldown(g.cd, p.stats[Stat.FireRate] ?? 0);
   const a = p.tang;
@@ -155,6 +163,11 @@ const updatePlayer = (s: GameState, rng: Rng, input: Input): void => {
   if (p.fireCd > 0) p.fireCd--;
   if (p.inv > 0) p.inv--;
   if (p.glue > 0) p.glue--;
+  // PENCIL reload: when it finishes, refill the clip (ammo is unlimited — just the magazine)
+  if (p.reload > 0) {
+    p.reload--;
+    if (p.reload === 0) p.ammo = clipSize(p.stats[Stat.ClipSize] ?? 0);
+  }
   if (p.hp <= 0) return;
 
   let dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);

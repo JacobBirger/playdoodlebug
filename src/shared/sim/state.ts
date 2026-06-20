@@ -14,7 +14,7 @@ import {
   type GameState,
   type Offer,
 } from './types';
-import { PLAYER, FLOOR_INTRO_FRAMES } from './constants';
+import { PLAYER, FLOOR_INTRO_FRAMES, PENCIL_CLIP_BASE } from './constants';
 import { generateDungeon } from './gen';
 import { buildRoom, clearPocket } from './world';
 import { spawnFoes, foeCount } from './foes';
@@ -44,7 +44,9 @@ const freshPlayer = (cell: number, cols: number, rows: number) => ({
   gun: PenId.Pencil,
   pens: [PenId.Pencil] as PenId[], // start with one pen; gain a second from a Barracks
   fireCd: 0,
-  stats: [0, 0, 0, 0, 0],
+  ammo: PENCIL_CLIP_BASE, // PENCIL starts with a full clip
+  reload: 0,
+  stats: [0, 0, 0, 0, 0, 0, 0],
   glue: 0,
 });
 

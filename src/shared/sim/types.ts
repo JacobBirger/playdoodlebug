@@ -48,6 +48,8 @@ export const Stat = {
   ShotSpeed: 2, // sharpened tip
   Range: 3, // ruler-straight
   Bounce: 4, // protractor physics — the signature stat
+  ClipSize: 5, // +1 lead in the magazine (PENCIL)
+  Reload: 6, // faster reload (sharpener)
 } as const;
 export type StatId = (typeof Stat)[keyof typeof Stat];
 export const STAT_IDS: readonly StatId[] = [
@@ -56,6 +58,8 @@ export const STAT_IDS: readonly StatId[] = [
   Stat.ShotSpeed,
   Stat.Range,
   Stat.Bounce,
+  Stat.ClipSize,
+  Stat.Reload,
 ];
 
 export type Vec = { x: number; y: number };
@@ -75,8 +79,12 @@ export type Player = {
   gun: PenId;
   /** equipped pens (1 or 2); Q swaps which is active (gun). Start with just PENCIL. */
   pens: PenId[];
-  /** fire cooldown countdown in frames */
+  /** fire cooldown countdown in frames (between shots within a clip) */
   fireCd: number;
+  /** rounds left in the PENCIL magazine (ammo is unlimited overall — this is just the clip) */
+  ammo: number;
+  /** frames left in a forced reload (0 = ready). PENCIL only. */
+  reload: number;
   /** passive stat levels, indexed by StatId */
   stats: number[];
   /** frames of glue-stick remaining (movement slowed while > 0) */
