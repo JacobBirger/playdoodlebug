@@ -177,11 +177,32 @@ export const drawFoe = (
       break;
     }
     case FoeKind.Eraser: {
-      // a pink eraser block
+      // an angry rubber eraser: worn pink body, a grey graphite-smudged end it rubs with, googly
+      // eyes + a scowl so it reads as a hostile doodle, not furniture. Wobbles as it hunts.
+      const wob = Math.sin(f.phase + f.x * 0.05) * 1.5;
       ctx.fillStyle = '#d98a96';
-      ctx.fillRect(-12, -8, 24, 16);
+      ctx.fillRect(-13, -8 + wob, 26, 16);
+      // the smudged "rubbing" end
+      ctx.fillStyle = '#7d6f6a';
+      ctx.fillRect(9, -8 + wob, 4, 16);
+      ctx.strokeStyle = PALETTE.ink;
       ctx.lineWidth = 2;
-      wrect(ctx, b, -12, -8, 24, 16, 1.6);
+      wrect(ctx, b, -13, -8 + wob, 26, 16, 2);
+      // worn shading lines
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 1.2;
+      wline(ctx, b, -9, -2 + wob, 6, -2 + wob, 1);
+      ctx.globalAlpha = 1;
+      // angry face
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(-5, -1 + wob, 1.8, 0, Math.PI * 2);
+      ctx.arc(1, -1 + wob, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      wline(ctx, b, -7, -5 + wob, -3, -3 + wob, 1); // angry brow
+      wline(ctx, b, 3, -3 + wob, -1, -5 + wob, 1);
+      wline(ctx, b, -5, 4 + wob, 1, 4 + wob, 1); // frown
       break;
     }
     case FoeKind.Spitwad:
