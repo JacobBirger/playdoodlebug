@@ -22,20 +22,35 @@ const bossName = (k: number): string => {
 };
 
 const drawBlot = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss, w: number, h: number): void => {
-  // the clean ground is the safe zone; everything outside boss.field is inked
-  const cx = w / 2;
-  const cy = h / 2;
+  // The safe ring is centred on the blob. Everything OUTSIDE it is spilled ink (the danger).
+  // Drawn with a strong, obvious wash + a bright safe-ring outline so "stand here" reads instantly.
   ctx.save();
-  ctx.fillStyle = 'rgba(31,42,82,0.16)';
+  // dark ink flood over the whole sheet
+  ctx.fillStyle = 'rgba(31,42,82,0.42)';
   ctx.fillRect(0, 0, w, h);
-  // punch a clean hole
+  // punch the clean safe circle out of it
   ctx.globalCompositeOperation = 'destination-out';
   ctx.beginPath();
-  ctx.arc(cx, cy, boss.field, 0, Math.PI * 2);
+  ctx.arc(boss.x, boss.y, boss.field, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  // the blob itself
-  ctx.fillStyle = boss.hitFlash > 0 ? '#6a76b5' : PALETTE.ink;
+
+  // a bright, unmistakable edge on the safe ring (this is the "stay inside" line)
+  ctx.strokeStyle = '#f7e98e';
+  ctx.lineWidth = 3;
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, boss.field, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = PALETTE.margin;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, boss.field, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // the blob itself (the target) sits at the centre of its own safe ring
+  ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : PALETTE.ink;
   ctx.beginPath();
   ctx.arc(boss.x, boss.y, boss.r, 0, Math.PI * 2);
   ctx.fill();

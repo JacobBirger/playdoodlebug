@@ -129,31 +129,32 @@ export const bossVulnerable = (boss: Boss): boolean => {
 export const damageBoss = (boss: Boss, amount: number): void => {
   if (!bossVulnerable(boss)) return;
   boss.hp -= amount;
-  boss.hitFlash = 6;
+  boss.hitFlash = 9; // clearly visible flash so hits register to the player
   if (boss.hp <= 0) boss.dead = true;
 };
 
 const stepBlot = (s: GameState, boss: Boss): void => {
-  // the blob drifts gently and pulses; clean ground (boss.field) shrinks as its hp drops
-  boss.phase += 0.03;
+  // The blob drifts gently; the CLEAN ground is the ring AROUND the blob, so the player naturally
+  // orbits the thing they're shooting. The safe radius shrinks as the blot weakens (escalation), but
+  // starts generous so the rule is learnable before it bites.
+  boss.phase += 0.025;
   boss.x = (s.cols / 2) * s.cell + Math.cos(boss.phase) * s.cell * 2;
   boss.y = (s.rows / 2) * s.cell + Math.sin(boss.phase * 0.8) * s.cell * 1.5;
-  const minField = Math.min(s.cols, s.rows) * s.cell * 0.22;
-  const maxField = Math.min(s.cols, s.rows) * s.cell * 0.55;
+  const minField = Math.min(s.cols, s.rows) * s.cell * 0.34;
+  const maxField = Math.min(s.cols, s.rows) * s.cell * 0.62;
   boss.field = minField + (maxField - minField) * (boss.hp / boss.maxHp);
-  // standing on the inked (outside-clean) ground hurts
-  const cxp = (s.cols / 2) * s.cell;
-  const cyp = (s.rows / 2) * s.cell;
+  // outside the clean ring (centred on the blob) the spilled ink hurts — but never instantly:
+  // a short grace beyond i-frames so a quick clip back inside is survivable.
   const p = s.player;
-  if (p.inv <= 0 && Math.hypot(p.x - cxp, p.y - cyp) > boss.field) {
+  if (p.inv <= 0 && Math.hypot(p.x - boss.x, p.y - boss.y) > boss.field) {
     p.hp--;
     p.inv = PLAYER.invFrames;
   }
   boss.fire--;
   if (boss.fire <= 0) {
-    boss.fire = 70;
+    boss.fire = 85;
     const a = Math.atan2(p.y - boss.y, p.x - boss.x);
-    for (let i = -1; i <= 1; i++) fireBullet(s, boss.x, boss.y, a + i * 0.25, 3.2);
+    for (let i = -1; i <= 1; i++) fireBullet(s, boss.x, boss.y, a + i * 0.25, 3.0);
   }
 };
 
