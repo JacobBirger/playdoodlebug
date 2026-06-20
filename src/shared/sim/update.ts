@@ -51,6 +51,22 @@ const ink = (s: GameState, rng: Rng, x: number, y: number): void => {
   for (let i = 0; i < 3; i++) puff(s, rng, x, y, 'ink');
 };
 
+/** A punchy splatter burst (kills) — faster, longer-lived particles than a puff. */
+const splat = (s: GameState, rng: Rng, x: number, y: number, col: string, n: number): void => {
+  for (let i = 0; i < n; i++) {
+    const a = rng.range(0, Math.PI * 2);
+    const sp = 1.5 + rng.next() * 4.5;
+    s.parts.push({
+      x,
+      y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: 18 + rng.next() * 16,
+      col,
+    });
+  }
+};
+
 /** Ignite a cardboard cell (start its burn timer); the renderer paints Cell.Fire. */
 const ignite = (s: GameState, cx: number, cy: number): void => {
   if (cellAt(s, cx, cy) !== Cell.Cardboard) return;
@@ -68,7 +84,7 @@ const killFoe = (
 ): void => {
   f.dead = true;
   if (flashy) s.style.flashyKills++;
-  for (let i = 0; i < 12; i++) puff(s, rng, f.x, f.y, 'foe');
+  splat(s, rng, f.x, f.y, 'foe', 16);
 };
 
 const shoot = (s: GameState, rng: Rng): void => {

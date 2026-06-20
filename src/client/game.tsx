@@ -17,11 +17,13 @@ import type { LeaderboardView } from '../shared/daily';
  */
 export const App = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const handleRef = useRef<GameHandle | null>(null);
   const [result, setResult] = useState<RunScore | null>(null);
   const [board, setBoard] = useState<LeaderboardView | null>(null);
   const [myRank, setMyRank] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
+  const [muted, setMuted] = useState(false);
   // when set, the canvas runs a single-room sandbox testing this authored room (editor preview)
   const [testRoomData, setTestRoomData] = useState<string | null>(null);
 
@@ -35,9 +37,12 @@ export const App = () => {
     if (testRoomData) {
       // sandbox: no daily fetch, no score submission — just play the authored room
       handle = boot(canvas, { testRoom: testRoomData });
+      handle.setMuted(muted);
+      handleRef.current = handle;
       return () => {
         cancelled = true;
         handle?.stop();
+        handleRef.current = null;
       };
     }
 
@@ -81,14 +86,24 @@ export const App = () => {
           setMyRank(null);
         },
       });
+      handle.setMuted(muted);
+      handleRef.current = handle;
     })();
 
     return () => {
       cancelled = true;
       handle?.stop();
       handle = null;
+      handleRef.current = null;
     };
+    // muted is applied imperatively below; re-booting on mute would restart the run
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testRoomData]);
+
+  // apply mute changes to the running game without re-booting
+  useEffect(() => {
+    handleRef.current?.setMuted(muted);
+  }, [muted]);
 
   const dismiss = (): void => {
     setResult(null);
@@ -106,6 +121,14 @@ export const App = () => {
     <div id="stage">
       <canvas id="doodle" ref={canvasRef} aria-label="DOODLEBUG game board" />
       <div className="corner-btns">
+        <button
+          className="draw-room-btn"
+          aria-pressed={muted}
+          aria-label={muted ? 'unmute' : 'mute'}
+          onClick={() => setMuted((m) => !m)}
+        >
+          {muted ? '🔇' : '🔊'}
+        </button>
         <button className="draw-room-btn" onClick={() => setGallery(true)}>
           ▦ gallery
         </button>

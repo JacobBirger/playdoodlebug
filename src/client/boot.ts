@@ -12,6 +12,7 @@ import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/
 import { update, refitRoom } from '../shared/sim/update';
 import { Phase } from '../shared/sim/types';
 import { computeScore, type RunScore } from '../shared/sim/score';
+import { Sfx, makeShake, tickShake, applyJuice, snapshot, type JuiceSnapshot } from './juice';
 import { attachInput, type InputController } from './input';
 
 const CELL = 44;
@@ -22,7 +23,7 @@ const MIN_ROWS = 10;
 const SIM_DT = 1000 / 60; // fixed 60Hz sim
 const MAX_STEPS = 5; // clamp catch-up after a stall so we never spiral
 
-export type GameHandle = { stop: () => void };
+export type GameHandle = { stop: () => void; setMuted: (m: boolean) => void };
 
 type Dims = { cols: number; rows: number; cell: number; w: number; h: number };
 
@@ -84,6 +85,11 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   const onResize = (): void => applySize();
   window.addEventListener('resize', onResize);
 
+  // juice (presentation-only — never touches the sim)
+  const sfx = new Sfx();
+  const shake = makeShake();
+  let prevSnap: JuiceSnapshot = snapshot(game.state);
+
   let raf = 0;
   let running = true;
   let last = performance.now();
@@ -104,10 +110,19 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     }
     if (steps === MAX_STEPS) acc = 0; // dropped frames: resync rather than spiral
 
+    // juice: diff this frame's snapshot against the last and emit shake + sfx
+    if (steps > 0 && input.started()) {
+      const cur = snapshot(game.state);
+      applyJuice(prevSnap, cur, shake, sfx);
+      prevSnap = cur;
+    }
+    tickShake(shake);
+
     // fire the end-of-run callback exactly once when the run reaches Dead/Won
     const phase = game.state.phase;
     if (!runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
       runEnded = true;
+      sfx.buzz(false);
       opts.onRunEnd?.(computeScore(game.state, phase === Phase.Won));
     } else if (runEnded && phase === Phase.Playing) {
       runEnded = false; // a restart began a fresh run
@@ -115,14 +130,22 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     }
 
     tickBoil(boil);
+    // clear to the paper colour first so a shake never reveals a hard edge at the canvas border
+    ctx.fillStyle = '#f3efe1';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
     renderScene(ctx, boil, game.state, { started: input.started(), suppressEndText: true });
+    ctx.restore();
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
 
   return {
+    setMuted: (m: boolean) => sfx.setMuted(m),
     stop: () => {
       running = false;
+      sfx.buzz(false);
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       input.detach();
