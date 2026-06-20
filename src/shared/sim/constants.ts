@@ -37,7 +37,8 @@ export const PENS: Record<PenId, PenSpec> = {
   [PenId.Pencil]: {
     name: 'PENCIL',
     bounces: 2,
-    cd: 14,
+    // ~2.2 shots/sec at 60Hz — deliberate cadence so each ricochet shot reads & matters
+    cd: 27,
     speed: 7.2,
     col: 'graphite',
     blurb: 'ricochet',
