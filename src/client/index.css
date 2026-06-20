@@ -233,6 +233,31 @@ body,
   padding: 2px 8px;
   font-size: 13px;
 }
+.gallery-vote .btn.voted {
+  background: var(--margin);
+  color: var(--paper);
+  border-color: var(--margin);
+}
+
+/* testing-your-room banner */
+.test-banner {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
 
 .editor-card {
   background: var(--paper);

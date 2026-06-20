@@ -21,11 +21,11 @@ describe('community room model', () => {
     const r = emptyRoom();
     r.tiles[1]![1] = Tile.Cardboard;
     r.tiles[2]![3] = Tile.Tape;
-    r.tiles[4]![5] = Tile.Enemy;
+    r.tiles[4]![5] = Tile.EnemyScribble;
     r.tiles[6]![7] = Tile.Smudge;
     const back = deserializeRoom(serializeRoom(r));
     expect(serializeRoom(back)).toBe(serializeRoom(r));
-    expect(back.tiles[4]![5]).toBe(Tile.Enemy);
+    expect(back.tiles[4]![5]).toBe(Tile.EnemyScribble);
   });
 
   it('deserialize clamps malformed/short input to the canonical size', () => {
@@ -41,14 +41,14 @@ describe('community room model', () => {
 
   it('rejects a solid wall of tape (untraversable)', () => {
     const r = fill(Tile.Tape);
-    r.tiles[5]![5] = Tile.Enemy;
+    r.tiles[5]![5] = Tile.EnemyScribble;
     expect(validateRoom(r).ok).toBe(false);
   });
 
   it('accepts a sensible room (open floor + a few enemies)', () => {
     const r = emptyRoom();
-    r.tiles[2]![2] = Tile.Enemy;
-    r.tiles[3]![6] = Tile.Enemy;
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[3]![6] = Tile.EnemyScribble;
     r.tiles[5]![5] = Tile.Cardboard;
     r.tiles[5]![6] = Tile.Cardboard;
     expect(validateRoom(r).ok).toBe(true);

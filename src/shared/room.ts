@@ -14,8 +14,9 @@ export const ROOM_COLS = 15;
 export const ROOM_ROWS = 11;
 
 /**
- * What a single authored tile can be. Terrain values match Cell ids; ENEMY is an author-only marker
- * that becomes an enemy spawn point (not a wall) when the room is stamped into play.
+ * What a single authored tile can be. Terrain values match Cell ids; the Enemy* values are
+ * author-only markers (≥90) that become enemy spawn points (not walls) when the room is stamped in.
+ * Authors can place the simpler enemy archetypes; bosses / pushpins / erasers stay system-only.
  */
 export const Tile = {
   Empty: Cell.Empty,
@@ -25,9 +26,16 @@ export const Tile = {
   Smudge: Cell.Smudge,
   Staples: Cell.Staples,
   Tear: Cell.Tear,
-  Enemy: 90, // author marker — never written into the live grid as terrain
+  EnemyScribble: 90, // wandering grunt
+  EnemySpiral: 91, // stationary rotating-spray turret
+  EnemyPlane: 92, // diving flyer
+  EnemySpitwad: 93, // pop-out shooter
 } as const;
 export type TileId = (typeof Tile)[keyof typeof Tile];
+
+/** Author-only enemy markers (anything ≥ this is an enemy spawn, not terrain). */
+export const ENEMY_TILE_MIN = 90;
+export const isEnemyTile = (t: TileId): boolean => t >= ENEMY_TILE_MIN;
 
 export const PAINTABLE_TILES: readonly TileId[] = [
   Tile.Empty,
@@ -36,7 +44,10 @@ export const PAINTABLE_TILES: readonly TileId[] = [
   Tile.Smudge,
   Tile.Glue,
   Tile.Staples,
-  Tile.Enemy,
+  Tile.EnemyScribble,
+  Tile.EnemySpiral,
+  Tile.EnemyPlane,
+  Tile.EnemySpitwad,
 ];
 
 export type AuthoredRoom = {
@@ -53,6 +64,8 @@ export type CommunityRoom = {
   votes: number;
   approved: boolean;
   createdAt: number;
+  /** the requesting user's standing vote on this room: 1, -1, or 0 (none) */
+  myVote: number;
 };
 
 const TILE_TO_CHAR: Record<number, string> = {
@@ -63,7 +76,10 @@ const TILE_TO_CHAR: Record<number, string> = {
   [Tile.Smudge]: 's',
   [Tile.Staples]: 'p',
   [Tile.Tear]: 'x',
-  [Tile.Enemy]: 'e',
+  [Tile.EnemyScribble]: 'e',
+  [Tile.EnemySpiral]: 'o',
+  [Tile.EnemyPlane]: 'a',
+  [Tile.EnemySpitwad]: 'w',
 };
 const CHAR_TO_TILE: Record<string, TileId> = Object.fromEntries(
   Object.entries(TILE_TO_CHAR).map(([k, v]) => [v, Number(k) as TileId])
@@ -102,7 +118,7 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   let solid = 0;
   for (const row of room.tiles) {
     for (const t of row) {
-      if (t === Tile.Enemy) enemies++;
+      if (isEnemyTile(t)) enemies++;
       else if (t === Tile.Empty || t === Tile.Smudge) open++;
       else if (t === Tile.Tape || t === Tile.Cardboard) solid++;
     }
@@ -113,6 +129,20 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   if (open < total * 0.35) return { ok: false, reason: 'leave more open floor to move' };
   if (solid > total * 0.5) return { ok: false, reason: 'too many walls' };
   return { ok: true };
+};
+
+/** Map an enemy tile to its FoeKind id (FoeKind values are stable: Scribble 0, Spiral 1, Plane 2, Spitwad 3). */
+export const enemyTileToFoeKind = (t: TileId): number => {
+  switch (t) {
+    case Tile.EnemySpiral:
+      return 1;
+    case Tile.EnemyPlane:
+      return 2;
+    case Tile.EnemySpitwad:
+      return 3;
+    default:
+      return 0; // scribble
+  }
 };
 
 /** Tiles that become terrain in the live grid (Enemy/Tear are handled separately by the injector). */

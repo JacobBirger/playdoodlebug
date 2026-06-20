@@ -41,21 +41,40 @@ export const submitRoom = async (author: string, data: string): Promise<SubmitRe
   return { ok: true, id };
 };
 
-/** Cast a vote (+1/-1). Re-evaluates approval and keeps the approved set within POOL_CAP. */
-export const voteRoom = async (id: string, delta: number): Promise<number> => {
-  const exists = await redis.hGet(roomKey(id), 'author');
-  if (exists === undefined) return 0;
-  const votes = await redis.zIncrBy(VOTES_ZSET, id, delta > 0 ? 1 : -1);
+const votersKey = (id: string): string => `votes:${id}`;
+
+/**
+ * Cast a vote (+1/-1) as `voter`. Each user has at most one standing vote per room (server-side, so
+ * it survives closing/reopening the gallery): re-voting the same way is a no-op, flipping direction
+ * adjusts the tally by the delta between old and new. Returns the new total + the voter's direction.
+ */
+export const voteRoom = async (
+  id: string,
+  voter: string,
+  delta: number
+): Promise<{ votes: number; myVote: number }> => {
+  const author = await redis.hGet(roomKey(id), 'author');
+  if (author === undefined) return { votes: 0, myVote: 0 };
+
+  const dir = delta > 0 ? 1 : -1;
+  const prev = Number((await redis.hGet(votersKey(id), voter)) ?? 0);
+  if (prev === dir) return { votes: await currentVotes(id), myVote: dir }; // no double-counting
+
+  const change = dir - prev; // e.g. -1 -> +1 changes the tally by +2
+  const votes = await redis.zIncrBy(VOTES_ZSET, id, change);
+  await redis.hSet(votersKey(id), { [voter]: String(dir) });
   await redis.hSet(roomKey(id), { votes: String(votes) });
 
   if (votes >= APPROVE_AT) {
     await redis.hSet(roomKey(id), { approved: 'true' });
-    // approved pool is a sorted set (by votes) so we can trim the weakest beyond the cap
     await redis.zAdd(APPROVED_SET, { member: id, score: votes });
     await trimApproved();
   }
-  return votes;
+  return { votes, myVote: dir };
 };
+
+const currentVotes = async (id: string): Promise<number> =>
+  Number((await redis.hGet(roomKey(id), 'votes')) ?? 0);
 
 const trimApproved = async (): Promise<void> => {
   const count = await redis.zCard(APPROVED_SET);
@@ -64,9 +83,10 @@ const trimApproved = async (): Promise<void> => {
   }
 };
 
-const readRoom = async (id: string): Promise<CommunityRoom | null> => {
+const readRoom = async (id: string, voter: string | null): Promise<CommunityRoom | null> => {
   const h = await redis.hGetAll(roomKey(id));
   if (!h || !h.author) return null;
+  const myVote = voter ? Number((await redis.hGet(votersKey(id), voter)) ?? 0) : 0;
   return {
     id,
     author: h.author,
@@ -74,6 +94,7 @@ const readRoom = async (id: string): Promise<CommunityRoom | null> => {
     votes: Number(h.votes ?? 0),
     approved: h.approved === 'true',
     createdAt: Number(h.createdAt ?? 0),
+    myVote,
   };
 };
 
@@ -82,18 +103,21 @@ export const getApprovedPool = async (limit = POOL_CAP): Promise<PoolRoom[]> => 
   const rows = await redis.zRange(APPROVED_SET, 0, limit - 1, { reverse: true, by: 'rank' });
   const out: PoolRoom[] = [];
   for (const r of rows) {
-    const room = await readRoom(r.member);
+    const room = await readRoom(r.member, null);
     if (room) out.push({ author: room.author, data: room.data });
   }
   return out;
 };
 
 /** Top submitted rooms (for the in-post browser/voting UI), highest-voted first. */
-export const getTopRooms = async (limit = 20): Promise<CommunityRoom[]> => {
+export const getTopRooms = async (
+  voter: string | null,
+  limit = 20
+): Promise<CommunityRoom[]> => {
   const rows = await redis.zRange(VOTES_ZSET, 0, limit - 1, { reverse: true, by: 'rank' });
   const out: CommunityRoom[] = [];
   for (const r of rows) {
-    const room = await readRoom(r.member);
+    const room = await readRoom(r.member, voter);
     if (room) out.push(room);
   }
   return out;

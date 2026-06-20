@@ -87,11 +87,13 @@ export const appRouter = t.router({
     vote: publicProcedure
       .input(z.object({ id: z.string(), delta: z.number() }))
       .mutation(async ({ input }) => {
-        const votes = await voteRoom(input.id, input.delta);
-        return { votes };
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { votes: 0, myVote: 0 };
+        return await voteRoom(input.id, username, input.delta);
       }),
     top: publicProcedure.query(async () => {
-      return await getTopRooms();
+      const username = await reddit.getCurrentUsername();
+      return await getTopRooms(username ?? null);
     }),
   }),
 

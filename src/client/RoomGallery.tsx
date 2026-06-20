@@ -15,7 +15,10 @@ const TILE_FILL: Record<number, string> = {
   [Tile.Smudge]: 'rgba(90,90,90,0.35)',
   [Tile.Glue]: 'rgba(210,170,70,0.5)',
   [Tile.Staples]: '#5a5a5a',
-  [Tile.Enemy]: '#46603a',
+  [Tile.EnemyScribble]: '#46603a',
+  [Tile.EnemySpiral]: '#46603a',
+  [Tile.EnemyPlane]: '#46603a',
+  [Tile.EnemySpitwad]: '#46603a',
 };
 
 const Preview = ({ data }: { data: string }) => {
@@ -36,7 +39,6 @@ const Preview = ({ data }: { data: string }) => {
 
 export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
   const [rooms, setRooms] = useState<CommunityRoom[] | null>(null);
-  const [voted, setVoted] = useState<Record<string, number>>({});
 
   useEffect(() => {
     void (async () => {
@@ -48,13 +50,21 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
     })();
   }, []);
 
-  const vote = (id: string, delta: number): void => {
-    if (voted[id]) return; // one vote per session per room
-    setVoted((v) => ({ ...v, [id]: delta }));
-    setRooms((rs) =>
-      rs ? rs.map((r) => (r.id === id ? { ...r, votes: r.votes + delta } : r)) : rs
-    );
-    void trpc.rooms.vote.mutate({ id, delta });
+  // The server is the source of truth for votes (one standing vote per user, survives reopen).
+  // We optimistically reflect the returned tally, then reconcile with the server response.
+  const vote = (id: string, dir: 1 | -1): void => {
+    const room = rooms?.find((r) => r.id === id);
+    if (!room || room.myVote === dir) return; // already voted this way
+    void (async () => {
+      try {
+        const res = await trpc.rooms.vote.mutate({ id, delta: dir });
+        setRooms((rs) =>
+          rs ? rs.map((r) => (r.id === id ? { ...r, votes: res.votes, myVote: res.myVote } : r)) : rs
+        );
+      } catch {
+        /* ignore — vote not recorded */
+      }
+    })();
   };
 
   return (
@@ -78,15 +88,17 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
                 {r.approved && <span className="gallery-live">in rotation</span>}
                 <div className="gallery-vote">
                   <button
-                    className="btn ghost"
-                    disabled={!!voted[r.id]}
+                    className={`btn ghost ${r.myVote === 1 ? 'voted' : ''}`}
+                    aria-pressed={r.myVote === 1}
+                    disabled={r.myVote === 1}
                     onClick={() => vote(r.id, 1)}
                   >
                     ▲
                   </button>
                   <button
-                    className="btn ghost"
-                    disabled={!!voted[r.id]}
+                    className={`btn ghost ${r.myVote === -1 ? 'voted' : ''}`}
+                    aria-pressed={r.myVote === -1}
+                    disabled={r.myVote === -1}
                     onClick={() => vote(r.id, -1)}
                   >
                     ▼

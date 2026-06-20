@@ -22,16 +22,27 @@ export const App = () => {
   const [myRank, setMyRank] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
+  // when set, the canvas runs a single-room sandbox testing this authored room (editor preview)
+  const [testRoomData, setTestRoomData] = useState<string | null>(null);
 
+  // (re)boot the game whenever the mode flips between daily play and a room test
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let handle: GameHandle | null = null;
     let cancelled = false;
 
+    if (testRoomData) {
+      // sandbox: no daily fetch, no score submission — just play the authored room
+      handle = boot(canvas, { testRoom: testRoomData });
+      return () => {
+        cancelled = true;
+        handle?.stop();
+      };
+    }
+
     const onRunEnd = (score: RunScore): void => {
       setResult(score);
-      // submit to today's leaderboard, then refresh the board view
       void (async () => {
         try {
           const res = await trpc.leaderboard.submit.mutate({
@@ -42,15 +53,13 @@ export const App = () => {
             total: score.total,
           });
           if (res.ok) setMyRank(res.rank);
-          const view = await trpc.leaderboard.get.query(undefined);
-          setBoard(view);
+          setBoard(await trpc.leaderboard.get.query(undefined));
         } catch {
           /* offline / not in a post — leave the board empty */
         }
       })();
     };
 
-    // fetch today's shared seed + community-room pool, then boot the game with them
     void (async () => {
       let seed: number | undefined;
       let pool: { author: string; data: string }[] = [];
@@ -79,12 +88,18 @@ export const App = () => {
       handle?.stop();
       handle = null;
     };
-  }, []);
+  }, [testRoomData]);
 
-  // dismiss the overlay when the player starts a new run (canvas regains focus / key press)
   const dismiss = (): void => {
     setResult(null);
     setBoard(null);
+  };
+
+  const startTest = (data: string): void => {
+    setEditing(false);
+    setResult(null);
+    setBoard(null);
+    setTestRoomData(data);
   };
 
   return (
@@ -98,10 +113,24 @@ export const App = () => {
           ✎ draw a room
         </button>
       </div>
+      {testRoomData && (
+        <div className="test-banner">
+          <span>testing your room — clear it as many times as you like</span>
+          <button
+            className="btn primary"
+            onClick={() => {
+              setTestRoomData(null);
+              setEditing(true);
+            }}
+          >
+            ← back to editing
+          </button>
+        </div>
+      )}
       {result && (
         <RunOverlay result={result} board={board} myRank={myRank} onDismiss={dismiss} />
       )}
-      {editing && <RoomEditor onClose={() => setEditing(false)} />}
+      {editing && <RoomEditor onClose={() => setEditing(false)} onTest={startTest} />}
       {gallery && <RoomGallery onClose={() => setGallery(false)} />}
     </div>
   );

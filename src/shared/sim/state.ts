@@ -29,6 +29,8 @@ export type Game = {
   rng: Rng;
   /** approved community rooms eligible for injection into enemy slots (design §10B) */
   pool: PoolRoom[];
+  /** when set, the game is a single-room sandbox testing this authored room (editor preview) */
+  testRoom?: string;
 };
 
 const freshPlayer = (cell: number, cols: number, rows: number) => ({
@@ -96,6 +98,13 @@ export const loadCurrentRoom = (game: Game): void => {
   s.roomAuthor = null;
   s.player.glue = 0;
 
+  // sandbox: every room is the author's room (re-stamped on clear) so they can keep testing it
+  if (game.testRoom) {
+    stampSerializedRoom(s, game.testRoom, 'you', game.rng);
+    s.phase = Phase.Playing;
+    return;
+  }
+
   buildRoom(s, game.rng, s.surface);
 
   if (plan.kind === RoomKind.Barracks) {
@@ -122,6 +131,24 @@ export const loadCurrentRoom = (game: Game): void => {
     }
     s.phase = Phase.Playing;
   }
+};
+
+/**
+ * A self-contained sandbox for testing an authored room before submitting it (design §10B editor).
+ * Reuses the full sim, but every room IS the author's room — clearing it just re-stamps it, so the
+ * author can keep playing/iterating. `testRoom` on the Game flags this mode for the room loader.
+ */
+export const createTestGame = (
+  data: string,
+  cols: number,
+  rows: number,
+  cell: number
+): Game => {
+  const game = createGame(0x7e57, cols, rows, cell);
+  game.testRoom = data;
+  stampSerializedRoom(game.state, data, 'you', game.rng);
+  game.state.phase = Phase.Playing;
+  return game;
 };
 
 export const createGame = (

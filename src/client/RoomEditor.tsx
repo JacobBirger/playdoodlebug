@@ -26,7 +26,10 @@ const TILE_LABEL: Record<number, string> = {
   [Tile.Smudge]: 'smudge',
   [Tile.Glue]: 'glue',
   [Tile.Staples]: 'staples',
-  [Tile.Enemy]: 'enemy',
+  [Tile.EnemyScribble]: 'scribble-tank',
+  [Tile.EnemySpiral]: 'spiral turret',
+  [Tile.EnemyPlane]: 'paper plane',
+  [Tile.EnemySpitwad]: 'spitwad',
 };
 const TILE_FILL: Record<number, string> = {
   [Tile.Empty]: 'transparent',
@@ -35,10 +38,26 @@ const TILE_FILL: Record<number, string> = {
   [Tile.Smudge]: 'rgba(90,90,90,0.35)',
   [Tile.Glue]: 'rgba(210,170,70,0.5)',
   [Tile.Staples]: '#5a5a5a',
-  [Tile.Enemy]: '#46603a',
+  [Tile.EnemyScribble]: '#46603a',
+  [Tile.EnemySpiral]: '#46603a',
+  [Tile.EnemyPlane]: '#46603a',
+  [Tile.EnemySpitwad]: '#46603a',
+};
+/** A short glyph drawn on each enemy tile so the kinds read apart in the grid. */
+const TILE_GLYPH: Record<number, string> = {
+  [Tile.EnemyScribble]: '✷',
+  [Tile.EnemySpiral]: '✺',
+  [Tile.EnemyPlane]: '➤',
+  [Tile.EnemySpitwad]: '•',
 };
 
-export const RoomEditor = ({ onClose }: { onClose: () => void }) => {
+export const RoomEditor = ({
+  onClose,
+  onTest,
+}: {
+  onClose: () => void;
+  onTest: (data: string) => void;
+}) => {
   const [room, setRoom] = useState<AuthoredRoom>(() => emptyRoom());
   const [tool, setTool] = useState<TileId>(Tile.Cardboard);
   const [painting, setPainting] = useState(false);
@@ -117,7 +136,7 @@ export const RoomEditor = ({ onClose }: { onClose: () => void }) => {
                 onPointerDown={() => paint(x, y)}
                 onPointerEnter={() => painting && paint(x, y)}
               >
-                {t === Tile.Enemy ? '✷' : ''}
+                {TILE_GLYPH[t] ?? ''}
               </button>
             ))
           )}
@@ -133,6 +152,13 @@ export const RoomEditor = ({ onClose }: { onClose: () => void }) => {
             </button>
             <button className="btn ghost" onClick={onClose}>
               close
+            </button>
+            <button
+              className="btn ghost"
+              disabled={!validity.ok}
+              onClick={() => onTest(serializeRoom(room))}
+            >
+              ▶ test it
             </button>
             <button
               className="btn primary"

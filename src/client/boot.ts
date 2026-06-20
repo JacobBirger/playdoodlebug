@@ -8,7 +8,7 @@
  */
 import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
-import { createGame, type Game, type PoolRoom } from '../shared/sim/state';
+import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
 import { Phase } from '../shared/sim/types';
 import { computeScore, type RunScore } from '../shared/sim/score';
@@ -42,6 +42,8 @@ export type BootOptions = {
   seed?: number | undefined;
   /** approved community rooms to inject into the run, credited by author (design §10B) */
   pool?: PoolRoom[];
+  /** when set, run a single-room sandbox testing this serialized authored room (editor preview) */
+  testRoom?: string | undefined;
   /** called once when a run ends (death or win) with the finished score */
   onRunEnd?: (score: RunScore) => void;
   /** called when a fresh run begins after a restart (dismiss the results overlay) */
@@ -59,7 +61,9 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
 
   let dims = computeDims(window.innerWidth, window.innerHeight);
   const seed = opts.seed ?? FALLBACK_SEED;
-  const game: Game = createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? []);
+  const game: Game = opts.testRoom
+    ? createTestGame(opts.testRoom, dims.cols, dims.rows, dims.cell)
+    : createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? []);
   let runEnded = false; // fire onRunEnd exactly once per run
 
   const applySize = (): void => {

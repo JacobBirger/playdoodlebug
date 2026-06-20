@@ -6,12 +6,13 @@
  */
 import type { Rng } from './rng';
 import { FOE } from './constants';
-import { Cell, FoeKind, type Foe, type GameState } from './types';
+import { Cell, type Foe, type GameState } from './types';
 import {
   ROOM_COLS,
   ROOM_ROWS,
-  Tile,
   deserializeRoom,
+  enemyTileToFoeKind,
+  isEnemyTile,
   tileToCell,
   type AuthoredRoom,
 } from '../room';
@@ -51,8 +52,8 @@ export const stampRoom = (
       const gy = offY + ry;
       if (gx <= 0 || gy <= 0 || gx >= cols - 1 || gy >= rows - 1) continue;
       const tile = room.tiles[ry]![rx]!;
-      if (tile === Tile.Enemy) {
-        foes.push(makeAuthoredFoe(gx, gy, s.cell, rng));
+      if (isEnemyTile(tile)) {
+        foes.push(makeAuthoredFoe(enemyTileToFoeKind(tile), gx, gy, s.cell, rng));
         continue;
       }
       const cell = tileToCell(tile);
@@ -77,9 +78,8 @@ export const stampRoom = (
   s.roomAuthor = author;
 };
 
-const makeAuthoredFoe = (gx: number, gy: number, cell: number, rng: Rng): Foe => ({
-  // authored rooms use the baseline grunt + spiral mix for predictability
-  kind: rng.next() < 0.3 ? FoeKind.Spiral : FoeKind.Scribble,
+const makeAuthoredFoe = (kind: number, gx: number, gy: number, cell: number, rng: Rng): Foe => ({
+  kind: kind as Foe['kind'],
   x: gx * cell + cell / 2,
   y: gy * cell + cell / 2,
   r: FOE.radius,

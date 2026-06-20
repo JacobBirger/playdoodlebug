@@ -10,8 +10,8 @@ const CELL = 44;
 
 const sampleRoom = (): string => {
   const r = emptyRoom();
-  r.tiles[2]![2] = Tile.Enemy;
-  r.tiles[3]![6] = Tile.Enemy;
+  r.tiles[2]![2] = Tile.EnemyScribble;
+  r.tiles[3]![6] = Tile.EnemyScribble;
   r.tiles[5]![5] = Tile.Cardboard;
   r.tiles[5]![6] = Tile.Tape;
   return serializeRoom(r);
@@ -25,6 +25,16 @@ describe('UGC injection', () => {
     expect(game.state.foes.length).toBe(2); // two enemy markers
     // border is tape
     expect(game.state.grid[0]![0]).toBe(2);
+  });
+
+  it('preserves the authored enemy KIND through serialize -> inject', () => {
+    const r = emptyRoom();
+    r.tiles[2]![2] = Tile.EnemySpiral; // FoeKind 1
+    r.tiles[4]![4] = Tile.EnemyPlane; // FoeKind 2
+    const game = createGame(1, COLS, ROWS, CELL);
+    stampSerializedRoom(game.state, serializeRoom(r), 'author', makeRng(3));
+    const kinds = game.state.foes.map((f) => f.kind).sort();
+    expect(kinds).toEqual([1, 2]);
   });
 
   it('a run with a community pool stays deterministic for the same seed', () => {
