@@ -162,7 +162,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     setMuted: (m: boolean) => sfx.setMuted(m),
     stop: () => {
       running = false;
-      sfx.buzz(false);
+      sfx.setMuted(true); // tears down buzz + ambient pad on unmount/reboot
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       input.detach();

@@ -6,6 +6,7 @@ import { countDecrement, countGet, countIncrement } from './core/count';
 import { getLeaderboard, submitScore } from './core/leaderboard';
 import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
+import { getRecentTanks, recordTank } from './core/gallery';
 import { dateKey, seedForDate } from '../shared/daily';
 import { z } from 'zod';
 
@@ -118,6 +119,12 @@ export const appRouter = t.router({
           style: z.number().int().min(0),
           won: z.boolean(),
           total: z.number().int().min(0),
+          build: z
+            .object({
+              stats: z.array(z.number().int()).max(8),
+              pens: z.array(z.number().int()).max(4),
+            })
+            .optional(),
         })
       )
       .mutation(async ({ input }) => {
@@ -126,8 +133,24 @@ export const appRouter = t.router({
         if (!username) return { ok: false as const, rank: 0, players: 0 };
         const { rank, players } = await submitScore(date, username, input);
         await updateFlairForDepth(username, input.depth);
+        if (input.build) {
+          await recordTank({
+            username,
+            depth: input.depth,
+            won: input.won,
+            stats: input.build.stats,
+            pens: input.build.pens,
+          });
+        }
         return { ok: true as const, rank, players };
       }),
+  }),
+
+  /** The Gallery wall of fallen doodlers' tanks (design §7.11). */
+  gallery: t.router({
+    tanks: publicProcedure.query(async () => {
+      return await getRecentTanks();
+    }),
   }),
 });
 

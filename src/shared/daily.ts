@@ -39,11 +39,22 @@ export type LeaderboardView = {
   players: number;
 };
 
-/** A run result the client submits to the server. */
+/** A run result the client submits to the server (leaderboard fields). */
 export type ScoreSubmission = {
   depth: number;
   seconds: number;
   style: number;
   won: boolean;
   total: number;
+};
+
+/** A snapshot of how a player's tank ended up — drawn on the Gallery wall, credited. */
+export type TankBuild = {
+  username: string;
+  depth: number;
+  won: boolean;
+  /** stat levels [move, fire, shot, range, bounce] */
+  stats: number[];
+  /** equipped pen ids */
+  pens: number[];
 };

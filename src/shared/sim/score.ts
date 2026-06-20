@@ -21,6 +21,9 @@ export type RunScore = {
   won: boolean;
   /** the single sortable leaderboard value */
   total: number;
+  /** final tank build for the Gallery wall */
+  stats: number[];
+  pens: number[];
 };
 
 const DEPTH_BAND = 1_000_000; // each cleared room outranks any time/style within a shallower run
@@ -55,7 +58,16 @@ export const computeScore = (s: GameState, won: boolean): RunScore => {
   // time bonus decays so faster clears score higher; floored at 0
   const timeBonus = Math.max(0, TIME_BUDGET - ticks * 8);
   const total = s.depth * DEPTH_BAND + timeBonus + style + (won ? DEPTH_BAND : 0);
-  return { depth: s.depth, ticks, seconds, style, won, total };
+  return {
+    depth: s.depth,
+    ticks,
+    seconds,
+    style,
+    won,
+    total,
+    stats: s.player.stats.slice(),
+    pens: s.player.pens.slice(),
+  };
 };
 
 /** A short, shareable one-liner for the end-of-run screen. */

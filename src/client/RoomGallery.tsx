@@ -7,6 +7,10 @@ import { useEffect, useState } from 'react';
 import { trpc } from './trpc';
 import { ROOM_COLS, ROOM_ROWS, Tile, deserializeRoom } from '../shared/room';
 import type { CommunityRoom } from '../shared/room';
+import type { TankBuild } from '../shared/daily';
+
+const STAT_DOT = ['spd', 'fire', 'shot', 'rng', 'bnc'];
+const PEN_NAME = ['PENCIL', 'SCORCH', 'INK BLOT', 'ERASER'];
 
 const TILE_FILL: Record<number, string> = {
   [Tile.Empty]: 'transparent',
@@ -40,6 +44,7 @@ const Preview = ({ data }: { data: string }) => {
 export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
   const [rooms, setRooms] = useState<CommunityRoom[] | null>(null);
   const [me, setMe] = useState<string | null>(null);
+  const [tanks, setTanks] = useState<TankBuild[]>([]);
 
   useEffect(() => {
     void (async () => {
@@ -49,6 +54,11 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
         setMe(res.me);
       } catch {
         setRooms([]);
+      }
+      try {
+        setTanks(await trpc.gallery.tanks.query());
+      } catch {
+        /* leave the wall empty */
       }
     })();
   }, []);
@@ -124,6 +134,34 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
             </div>
           ))}
         </div>
+
+        {tanks.length > 0 && (
+          <>
+            <h2 className="overlay-title" style={{ marginTop: 18 }}>
+              fallen doodlers
+            </h2>
+            <p className="editor-hint">tanks pinned from recent runs — admire the shapes.</p>
+            <div className="tank-wall">
+              {tanks.map((t, i) => (
+                <div key={t.username + i} className="tank-card">
+                  <div className="tank-glyph">{t.won ? '★' : '✎'}</div>
+                  <div className="tank-name">u/{t.username}</div>
+                  <div className="tank-depth">
+                    {t.won ? 'cleared the notebook' : `depth ${t.depth}`}
+                  </div>
+                  <div className="tank-pens">{t.pens.map((p) => PEN_NAME[p] ?? '?').join(' · ')}</div>
+                  <div className="tank-stats">
+                    {t.stats
+                      .map((lvl, si) => (lvl > 0 ? `${STAT_DOT[si]}+${lvl}` : null))
+                      .filter(Boolean)
+                      .join('  ') || 'no upgrades'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
         <div className="editor-actions" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
           <button className="btn ghost" onClick={onClose}>
             close

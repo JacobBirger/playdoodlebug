@@ -60,6 +60,7 @@ export const App = () => {
             style: score.style,
             won: score.won,
             total: score.total,
+            build: { stats: score.stats, pens: score.pens },
           });
           if (res.ok) setMyRank(res.rank);
           setBoard(await trpc.leaderboard.get.query(undefined));

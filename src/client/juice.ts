@@ -116,9 +116,57 @@ export class Sfx {
     }
   }
 
+  // ---- per-floor ambient music (procedural pads, no asset files) ----
+  private musicNodes: { osc: OscillatorNode; gain: GainNode }[] = [];
+  private musicFloor = -1;
+
+  /** A soft chord pad whose notes + timbre shift per floor (0..3). Idempotent per floor. */
+  setFloorMusic(floor: number): void {
+    if (floor === this.musicFloor) return;
+    this.musicFloor = floor;
+    this.stopMusic();
+    if (this.muted || !this.ensure() || !this.ctx || !this.master) return;
+    // a quiet triad per page — rises and sours as the notebook gets darker
+    const chords = [
+      [196.0, 246.94, 293.66], // The Margins — G major, calm
+      [220.0, 261.63, 329.63], // Detention — A minor-ish, edgier
+      [174.61, 220.0, 261.63], // The Box Fort — F, boxy
+      [164.81, 207.65, 246.94], // The Last Page — E, tense & low
+    ];
+    const notes = chords[Math.min(floor, chords.length - 1)]!;
+    for (const f of notes) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      g.gain.value = 0.0001;
+      g.gain.setTargetAtTime(0.025, this.ctx.currentTime, 1.5); // fade in slowly
+      o.connect(g);
+      g.connect(this.master);
+      o.start();
+      this.musicNodes.push({ osc: o, gain: g });
+    }
+  }
+
+  private stopMusic(): void {
+    if (!this.ctx) {
+      this.musicNodes = [];
+      return;
+    }
+    for (const n of this.musicNodes) {
+      n.gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.4);
+      n.osc.stop(this.ctx.currentTime + 1.0);
+    }
+    this.musicNodes = [];
+  }
+
   setMuted(m: boolean): void {
     this.muted = m;
-    if (m) this.buzz(false);
+    if (m) {
+      this.buzz(false);
+      this.stopMusic();
+      this.musicFloor = -1; // so unmuting re-arms the current floor's pad
+    }
   }
 }
 
@@ -135,6 +183,8 @@ export type JuiceSnapshot = {
   cardCount: number;
   /** a doodlebug is hovering (buzzing) — drives the audio tell; goes false as it dives (silence) */
   buzzing: boolean;
+  /** current floor index — drives the per-floor ambient pad */
+  floor: number;
 };
 
 const FOE_DOODLEBUG = 6; // FoeKind.Doodlebug
@@ -148,6 +198,7 @@ export const snapshot = (s: GameState): JuiceSnapshot => ({
   cardCount: countCardboard(s),
   // buzz only while a doodlebug is in its hovering phase (fire>0); diving doodlebugs go silent
   buzzing: s.foes.some((f) => f.kind === FOE_DOODLEBUG && f.fire > 0),
+  floor: s.floor,
 });
 
 const countCardboard = (s: GameState): number => {
@@ -180,4 +231,6 @@ export const applyJuice = (
   // the buzz tell: a hovering doodlebug drones (eyes-up!) and falls silent the instant it dives;
   // a boss on the page also keeps the buzz so you feel it even when it drifts off-screen.
   sfx.buzz(cur.buzzing || cur.bossAlive);
+  // per-floor ambient pad (idempotent — only changes the chord when the floor changes)
+  sfx.setFloorMusic(cur.floor);
 };
