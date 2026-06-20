@@ -15,7 +15,7 @@ import {
 } from './types';
 import { PLAYER, FLOOR_INTRO_FRAMES } from './constants';
 import { generateDungeon } from './gen';
-import { buildRoom } from './world';
+import { buildRoom, clearPocket } from './world';
 import { spawnFoes, foeCount } from './foes';
 import { spawnBoss } from './boss';
 
@@ -96,6 +96,11 @@ export const loadCurrentRoom = (game: Game): void => {
     s.phase = Phase.Barracks;
   } else if (plan.kind === RoomKind.Boss) {
     spawnBoss(s, s.floor);
+    // stand the player down in the lower arena, a safe gap from the boss, so the fight opens with
+    // room to read it (bosses sit in the upper third). buildRoom put the player at centre.
+    s.player.x = (s.cols / 2) * s.cell;
+    s.player.y = (s.rows - 2.5) * s.cell;
+    clearPocket(s, s.player.x, s.player.y, 1); // never spawn inside a wall
     s.phase = Phase.Playing;
   } else {
     spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));

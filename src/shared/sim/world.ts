@@ -73,6 +73,21 @@ export const cellCenter = (s: GameState, cx: number, cy: number): { x: number; y
   y: cy * s.cell + s.cell / 2,
 });
 
+/** Carve an (2r+1)² clear pocket of Empty cells around a pixel position (keeps the border intact). */
+export const clearPocket = (s: GameState, px: number, py: number, radius = 1): void => {
+  const gx = Math.floor(px / s.cell);
+  const gy = Math.floor(py / s.cell);
+  for (let oy = -radius; oy <= radius; oy++) {
+    for (let ox = -radius; ox <= radius; ox++) {
+      const x = gx + ox;
+      const y = gy + oy;
+      if (x <= 0 || y <= 0 || x >= s.cols - 1 || y >= s.rows - 1) continue;
+      s.grid[y]![x] = Cell.Empty;
+      delete s.cardHp[cardKey(x, y)];
+    }
+  }
+};
+
 const inSpawnSafe = (cols: number, rows: number, x: number, y: number): boolean =>
   Math.hypot(x - cols / 2, y - rows / 2) < 2.0;
 
