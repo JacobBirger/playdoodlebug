@@ -32,8 +32,10 @@
     ]
   },
   "permissions": {
+    "redis": true,
     "reddit": {
       "enable": true,
+      "scope": "moderator",
       "asUser": [
         "SUBMIT_POST",
         "SUBMIT_COMMENT",
@@ -43,6 +45,14 @@
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"
+  },
+  "scheduler": {
+    "tasks": {
+      "daily": {
+        "endpoint": "/internal/scheduler/daily",
+        "cron": "0 0 * * *"
+      }
+    }
   },
   "scripts": {
     "dev": "vite build --watch",

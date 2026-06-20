@@ -76,6 +76,7 @@ const fireAt = (s: GameState, f: Foe, ang: number, speed = FOE_BULLET.speed): vo
     foe: true,
     pen: PenId.Pencil,
     pierce: 0,
+    bounced: false,
   });
 };
 

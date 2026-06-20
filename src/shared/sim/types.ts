@@ -109,6 +109,8 @@ export type Bullet = {
   pen: PenId;
   /** remaining pierces (ERASER) — passes through this many foes before dying */
   pierce: number;
+  /** true once this bullet has ricocheted ≥1 time (for the ricochet-kill style metric) */
+  bounced: boolean;
 };
 
 export type Flame = {
@@ -309,6 +311,27 @@ export type GameState = {
   phase: PhaseId;
   /** frames remaining on the "new page" transition card (0 = not showing) */
   floorIntro: number;
+  /** style metrics for the leaderboard "style" score (design §10A) */
+  style: StyleTally;
   /** monotonically increasing sim tick — drives any time-based determinism */
   tick: number;
 };
+
+/** Counters that feed the style score — kills with flair, not just survival. */
+export type StyleTally = {
+  /** distinct pens the player has fired this run (bitmask over PenId) */
+  pensUsed: number;
+  /** enemies killed by a bullet that had ricocheted at least once */
+  ricochetKills: number;
+  /** cardboard cells set alight */
+  terrainIgnited: number;
+  /** enemies killed while standing in a smudge / by fire / ink pool, etc. */
+  flashyKills: number;
+};
+
+export const emptyStyle = (): StyleTally => ({
+  pensUsed: 0,
+  ricochetKills: 0,
+  terrainIgnited: 0,
+  flashyKills: 0,
+});

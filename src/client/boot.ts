@@ -10,6 +10,8 @@ import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
 import { createGame, type Game } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
+import { Phase } from '../shared/sim/types';
+import { computeScore, type RunScore } from '../shared/sim/score';
 import { attachInput, type InputController } from './input';
 
 const CELL = 44;
@@ -32,10 +34,19 @@ const computeDims = (availW: number, availH: number): Dims => {
   return { cols, rows, cell: CELL, w: cols * CELL, h: rows * CELL };
 };
 
-/** Phase-1 seed: a fixed local seed. Phase 4 swaps this for the server-provided daily seed. */
-const localSeed = (): number => 0xd00d1e;
+/** Fallback seed if the daily fetch hasn't resolved yet (offline / first paint). */
+const FALLBACK_SEED = 0xd00d1e;
 
-export const boot = (canvas: HTMLCanvasElement): GameHandle => {
+export type BootOptions = {
+  /** today's shared dungeon seed (from the server); falls back to a local seed */
+  seed?: number | undefined;
+  /** called once when a run ends (death or win) with the finished score */
+  onRunEnd?: (score: RunScore) => void;
+  /** called when a fresh run begins after a restart (dismiss the results overlay) */
+  onRunStart?: () => void;
+};
+
+export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHandle => {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas context unavailable');
 
@@ -45,8 +56,9 @@ export const boot = (canvas: HTMLCanvasElement): GameHandle => {
   const boil = makeBoil(reduced);
 
   let dims = computeDims(window.innerWidth, window.innerHeight);
-  const seed = localSeed();
+  const seed = opts.seed ?? FALLBACK_SEED;
   const game: Game = createGame(seed, dims.cols, dims.rows, dims.cell);
+  let runEnded = false; // fire onRunEnd exactly once per run
 
   const applySize = (): void => {
     const next = computeDims(window.innerWidth, window.innerHeight);
@@ -86,8 +98,18 @@ export const boot = (canvas: HTMLCanvasElement): GameHandle => {
     }
     if (steps === MAX_STEPS) acc = 0; // dropped frames: resync rather than spiral
 
+    // fire the end-of-run callback exactly once when the run reaches Dead/Won
+    const phase = game.state.phase;
+    if (!runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
+      runEnded = true;
+      opts.onRunEnd?.(computeScore(game.state, phase === Phase.Won));
+    } else if (runEnded && phase === Phase.Playing) {
+      runEnded = false; // a restart began a fresh run
+      opts.onRunStart?.();
+    }
+
     tickBoil(boil);
-    renderScene(ctx, boil, game.state, { started: input.started() });
+    renderScene(ctx, boil, game.state, { started: input.started(), suppressEndText: true });
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);

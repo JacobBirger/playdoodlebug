@@ -3,6 +3,9 @@ import { transformer } from '../shared/transformer';
 import { Context } from './context';
 import { context, reddit } from '@devvit/web/server';
 import { countDecrement, countGet, countIncrement } from './core/count';
+import { getLeaderboard, submitScore } from './core/leaderboard';
+import { updateFlairForDepth } from './core/flair';
+import { dateKey, seedForDate } from '../shared/daily';
 import { z } from 'zod';
 
 /**
@@ -59,6 +62,42 @@ export const appRouter = t.router({
     get: publicProcedure.query(async () => {
       return await countGet();
     }),
+  }),
+
+  /** Daily Doodle: today's shared seed + the player's identity. */
+  daily: t.router({
+    get: publicProcedure.query(async () => {
+      const date = dateKey();
+      const username = await reddit.getCurrentUsername();
+      return { date, seed: seedForDate(date), username: username ?? null };
+    }),
+  }),
+
+  /** Leaderboard read + run submission. */
+  leaderboard: t.router({
+    get: publicProcedure.input(z.string().optional()).query(async ({ input }) => {
+      const date = input ?? dateKey();
+      const username = await reddit.getCurrentUsername();
+      return await getLeaderboard(date, username ?? null);
+    }),
+    submit: publicProcedure
+      .input(
+        z.object({
+          depth: z.number().int().min(0).max(64),
+          seconds: z.number().int().min(0).max(60 * 60 * 6),
+          style: z.number().int().min(0),
+          won: z.boolean(),
+          total: z.number().int().min(0),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const date = dateKey();
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, rank: 0, players: 0 };
+        const { rank, players } = await submitScore(date, username, input);
+        await updateFlairForDepth(username, input.depth);
+        return { ok: true as const, rank, players };
+      }),
   }),
 });
 

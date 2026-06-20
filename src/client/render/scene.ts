@@ -31,6 +31,8 @@ const partColor = (key: string): string => {
 
 export type SceneFlags = {
   started: boolean;
+  /** when true, the canvas skips its own Dead/Won text (a richer React overlay handles it) */
+  suppressEndText?: boolean;
 };
 
 export const renderScene = (
@@ -139,7 +141,7 @@ export const renderScene = (
   drawHUD(ctx, b, s);
   if (!flags.started) drawTitle(ctx, w, h);
   else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s.offers);
-  else if (s.phase === Phase.Won) drawWon(ctx, w, h);
-  else if (s.phase === Phase.Dead) drawGameOver(ctx, w, h, s.depth);
+  else if (s.phase === Phase.Won && !flags.suppressEndText) drawWon(ctx, w, h);
+  else if (s.phase === Phase.Dead && !flags.suppressEndText) drawGameOver(ctx, w, h, s.depth);
   else if (s.floorIntro > 0) drawFloorIntro(ctx, w, h, s.floor, s.floorIntro, FLOOR_INTRO_FRAMES);
 };

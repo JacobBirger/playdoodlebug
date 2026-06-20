@@ -9,6 +9,7 @@ import {
   PenId,
   RoomKind,
   STAT_IDS,
+  emptyStyle,
   type Dungeon,
   type GameState,
   type Offer,
@@ -135,6 +136,7 @@ export const createGame = (seed: number, cols: number, rows: number, cell: numbe
     depth: 0,
     phase: Phase.Playing,
     floorIntro: FLOOR_INTRO_FRAMES,
+    style: emptyStyle(),
     tick: 0,
   };
   const game: Game = { state, rng: makeRng(seed) };
@@ -187,6 +189,8 @@ export const restart = (game: Game): void => {
   s.roomIndex = 0;
   s.depth = 0;
   s.floorIntro = FLOOR_INTRO_FRAMES;
+  s.style = emptyStyle();
+  s.tick = 0;
   s.player = freshPlayer(s.cell, s.cols, s.rows);
   loadCurrentRoom(game);
 };

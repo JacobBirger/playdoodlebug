@@ -57,10 +57,17 @@ const ignite = (s: GameState, cx: number, cy: number): void => {
   setCell(s, cx, cy, Cell.Fire);
   s.fire[cardKey(cx, cy)] = FIRE.burnFrames;
   delete s.cardHp[cardKey(cx, cy)];
+  s.style.terrainIgnited++; // style metric: setting the page alight
 };
 
-const killFoe = (s: GameState, rng: Rng, f: { x: number; y: number; dead: boolean }): void => {
+const killFoe = (
+  s: GameState,
+  rng: Rng,
+  f: { x: number; y: number; dead: boolean },
+  flashy = false
+): void => {
   f.dead = true;
+  if (flashy) s.style.flashyKills++;
   for (let i = 0; i < 12; i++) puff(s, rng, f.x, f.y, 'foe');
 };
 
@@ -90,6 +97,7 @@ const shoot = (s: GameState, rng: Rng): void => {
 
   const bounces =
     p.gun === PenId.Pencil ? g.bounces + (p.stats[Stat.Bounce] ?? 0) : g.bounces;
+  s.style.pensUsed |= 1 << p.gun; // record pen variety for the style score
   s.bullets.push({
     x: p.x + Math.cos(a) * 18,
     y: p.y + Math.sin(a) * 18,
@@ -100,6 +108,7 @@ const shoot = (s: GameState, rng: Rng): void => {
     foe: false,
     pen: p.gun,
     pierce: p.gun === PenId.Eraser ? ERASER.pierce : 0,
+    bounced: false,
   });
 };
 
@@ -176,6 +185,7 @@ const updatePlayerBullets = (s: GameState, rng: Rng): void => {
         } else if (b.bnc > 0) {
           b.vx *= -1;
           b.bnc--;
+          b.bounced = true;
           ink(s, rng, b.x, b.y);
         } else {
           if (isBlot) splatterInk(s, b.x, b.y);
@@ -202,6 +212,7 @@ const updatePlayerBullets = (s: GameState, rng: Rng): void => {
         } else if (b.bnc > 0) {
           b.vy *= -1;
           b.bnc--;
+          b.bounced = true;
           ink(s, rng, b.x, b.y);
         } else {
           if (isBlot) splatterInk(s, b.x, b.y);
@@ -221,6 +232,7 @@ const updatePlayerBullets = (s: GameState, rng: Rng): void => {
       const dy = b.y - f.y;
       if (dx * dx + dy * dy < (f.r + BULLET.radius) ** 2) {
         killFoe(s, rng, f);
+        if (b.bounced) s.style.ricochetKills++; // bank-shot kill — the signature flex
         if (isBlot) splatterInk(s, b.x, b.y);
         if (b.pierce > 0) {
           b.pierce--;
@@ -294,7 +306,7 @@ const updateFlames = (s: GameState, rng: Rng): void => {
     }
     for (const f of s.foes) {
       if (f.dead || f.shielded) continue;
-      if ((fl.x - f.x) ** 2 + (fl.y - f.y) ** 2 < (f.r + 6) ** 2) killFoe(s, rng, f);
+      if ((fl.x - f.x) ** 2 + (fl.y - f.y) ** 2 < (f.r + 6) ** 2) killFoe(s, rng, f, true);
     }
     // SCORCH can chip the exposed boss core
     if (s.boss && !s.boss.dead && bossVulnerable(s.boss)) {
@@ -374,7 +386,7 @@ const updateInkPools = (s: GameState, rng: Rng): void => {
     if (pool.life % INKBLOT.damageEvery === 0) {
       for (const f of s.foes) {
         if (f.dead || f.shielded) continue;
-        if ((f.x - pool.x) ** 2 + (f.y - pool.y) ** 2 < pool.r * pool.r) killFoe(s, rng, f);
+        if ((f.x - pool.x) ** 2 + (f.y - pool.y) ** 2 < pool.r * pool.r) killFoe(s, rng, f, true);
       }
     }
   }

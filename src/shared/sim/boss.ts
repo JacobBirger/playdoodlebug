@@ -49,6 +49,7 @@ const fireBullet = (s: GameState, x: number, y: number, ang: number, speed: numb
     foe: true,
     pen: PenId.Pencil,
     pierce: 0,
+    bounced: false,
   });
 };
 
