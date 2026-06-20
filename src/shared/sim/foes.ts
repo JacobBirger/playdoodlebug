@@ -36,9 +36,9 @@ const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe => ({
   dead: false,
 });
 
-/** Number of foes for a room (ramps with absolute room depth, capped). */
+/** Number of foes for a room (ramps with absolute room depth, capped at 7 so it stays readable). */
 export const foeCount = (floor: number, roomIndex: number): number =>
-  Math.min(2 + floor + Math.floor(roomIndex / 2), 8);
+  Math.min(2 + floor + Math.floor(roomIndex / 3), 7);
 
 /** Spawn foes for the current room: count by depth, kinds by floor. Deterministic. */
 export const spawnFoes = (s: GameState, rng: Rng, floor: number, n: number): void => {
@@ -88,12 +88,12 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
 
   switch (f.kind) {
     case FoeKind.Spiral: {
-      // stationary; sweeps a rotating spray
-      f.phase += 0.13;
+      // stationary; sweeps a rotating spray (eased so the screen isn't a bullet wall)
+      f.phase += 0.16;
       f.ang = f.phase;
       f.fire--;
       if (f.fire <= 0) {
-        f.fire = 10;
+        f.fire = 14;
         fireAt(s, f, f.phase);
       }
       break;

@@ -135,8 +135,12 @@ export const playerSpeed = (lvl: number): number => PLAYER.speed + STAT_STEP[Sta
 export const firedCooldown = (baseCd: number, lvl: number): number =>
   Math.max(4, Math.round(baseCd * (1 - STAT_STEP[Stat.FireRate] * lvl)));
 
-/** Bosses: HP = base × floor (design §11). base chosen per boss in boss module (Phase 3). */
-export const BOSS_BASE_HP = 18;
+/**
+ * Bosses: HP = base × floor (design §11). base tuned so a boss is tense, not a slog: at ~2.2
+ * shots/sec the floor-1 boss (12) is ~5s of fire, the floor-4 boss (48) ~22s — and most pens/stat
+ * builds beat that comfortably. The Cootie-Catcher's facet gating makes its effective HP feel higher.
+ */
+export const BOSS_BASE_HP = 12;
 
 /** Frames the "new page" transition card lingers when entering a floor (~2.3s at 60Hz). */
 export const FLOOR_INTRO_FRAMES = 140;
