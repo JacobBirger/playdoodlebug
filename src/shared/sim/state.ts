@@ -17,6 +17,7 @@ import { PLAYER, FLOOR_INTRO_FRAMES } from './constants';
 import { generateDungeon } from './gen';
 import { buildRoom } from './world';
 import { spawnFoes, foeCount } from './foes';
+import { spawnBoss } from './boss';
 
 export type Game = {
   state: GameState;
@@ -84,6 +85,7 @@ export const loadCurrentRoom = (game: Game): void => {
   s.inkPools = [];
   s.parts = [];
   s.offers = [];
+  s.boss = null;
   s.player.glue = 0;
 
   buildRoom(s, game.rng, s.surface);
@@ -93,8 +95,7 @@ export const loadCurrentRoom = (game: Game): void => {
     s.foes = [];
     s.phase = Phase.Barracks;
   } else if (plan.kind === RoomKind.Boss) {
-    // Phase-2 placeholder: a small squad stands in for the boss (real bosses arrive in Phase 3).
-    spawnFoes(s, game.rng, s.floor, 4 + s.floor);
+    spawnBoss(s, s.floor);
     s.phase = Phase.Playing;
   } else {
     spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
@@ -120,6 +121,7 @@ export const createGame = (seed: number, cols: number, rows: number, cell: numbe
     player: freshPlayer(cell, cols, rows),
     bullets: [],
     foes: [],
+    boss: null,
     flames: [],
     inkPools: [],
     parts: [],

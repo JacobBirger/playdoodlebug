@@ -1,0 +1,258 @@
+/**
+ * The four bosses (design §11). Pure + deterministic via the passed Rng. Each is a giant doodle
+ * filling the sheet, with HP = base × floor and an escalating pattern. Defeating the boss clears the
+ * room (the normal clear→tear gate then advances the floor).
+ *
+ *   floor 1 — THE BLOT: a growing ink-blob; the clean ground you can stand on shrinks.
+ *   floor 2 — THE FORTRESS: shoot out the cardboard turrets to expose the core.
+ *   floor 3 — THE COOTIE-CATCHER: a folded fortune-teller; only the open facet is the weak point.
+ *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
+ */
+import type { Rng } from './rng';
+import { BOSS_BASE_HP, PLAYER } from './constants';
+import {
+  Boss,
+  BossKind,
+  BossKindId,
+  Cell,
+  FoeKind,
+  GameState,
+  PenId,
+  type Foe,
+} from './types';
+import { setCell, cellAt } from './world';
+
+/** HP = base × floor (1-indexed). design §11. */
+export const bossHp = (floor: number): number => BOSS_BASE_HP * (floor + 1);
+
+const bossKindForFloor = (floor: number): BossKindId => {
+  switch (floor) {
+    case 0:
+      return BossKind.Blot;
+    case 1:
+      return BossKind.Fortress;
+    case 2:
+      return BossKind.CootieCatcher;
+    default:
+      return BossKind.Hand;
+  }
+};
+
+const fireBullet = (s: GameState, x: number, y: number, ang: number, speed: number): void => {
+  s.bullets.push({
+    x,
+    y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    bnc: 0,
+    life: 240,
+    foe: true,
+    pen: PenId.Pencil,
+    pierce: 0,
+  });
+};
+
+const addFoe = (s: GameState, kind: number, x: number, y: number, rng: Rng): void => {
+  s.foes.push({
+    kind: kind as Foe['kind'],
+    x,
+    y,
+    r: 13,
+    ang: rng.range(0, Math.PI * 2),
+    dir: rng.range(0, Math.PI * 2),
+    turn: 0,
+    fire: 40 + rng.range(0, 60),
+    phase: rng.range(0, Math.PI * 2),
+    shielded: false,
+    dead: false,
+  });
+};
+
+export const spawnBoss = (s: GameState, floor: number): void => {
+  const kind = bossKindForFloor(floor);
+  const cx = (s.cols / 2) * s.cell;
+  const cy = (s.rows / 2) * s.cell;
+  const hp = bossHp(floor);
+
+  const boss: Boss = {
+    kind,
+    x: cx,
+    y: s.rows * s.cell * 0.32,
+    r: 34,
+    hp,
+    maxHp: hp,
+    stage: 0,
+    phase: 0,
+    fire: 60,
+    hitFlash: 0,
+    turrets: [],
+    facets: [],
+    field: 0,
+    dead: false,
+  };
+
+  if (kind === BossKind.Fortress) {
+    // four cardboard turrets around the core; the core is shielded while any survive
+    const positions = [
+      [cx - s.cell * 4, cy - s.cell * 2],
+      [cx + s.cell * 4, cy - s.cell * 2],
+      [cx - s.cell * 4, cy + s.cell * 2],
+      [cx + s.cell * 4, cy + s.cell * 2],
+    ];
+    boss.x = cx;
+    boss.y = cy;
+    boss.turrets = positions.map(([tx, ty]) => ({ x: tx!, y: ty!, hp: 3, dead: false }));
+  } else if (kind === BossKind.CootieCatcher) {
+    // four facets; one opens at a time as the weak point
+    boss.x = cx;
+    boss.y = cy;
+    boss.facets = [0, 1, 2, 3].map((i) => ({ ang: (i / 4) * Math.PI * 2, open: i === 0 }));
+  } else if (kind === BossKind.Blot) {
+    // the clean ground starts large and shrinks toward the centre
+    boss.field = Math.min(s.cols, s.rows) * s.cell * 0.55;
+  } else {
+    // The Hand hovers and reaches
+    boss.field = s.cell * 3;
+  }
+
+  s.boss = boss;
+  s.foes = [];
+};
+
+/** Is the boss currently damageable by a player bullet hitting it at (bx,by)? */
+export const bossVulnerable = (boss: Boss): boolean => {
+  if (boss.kind === BossKind.Fortress) return boss.turrets.every((t) => t.dead);
+  return true;
+};
+
+/** Apply damage to the boss core (callers handle turret/facet hits separately). */
+export const damageBoss = (boss: Boss, amount: number): void => {
+  if (!bossVulnerable(boss)) return;
+  boss.hp -= amount;
+  boss.hitFlash = 6;
+  if (boss.hp <= 0) boss.dead = true;
+};
+
+const stepBlot = (s: GameState, boss: Boss): void => {
+  // the blob drifts gently and pulses; clean ground (boss.field) shrinks as its hp drops
+  boss.phase += 0.03;
+  boss.x = (s.cols / 2) * s.cell + Math.cos(boss.phase) * s.cell * 2;
+  boss.y = (s.rows / 2) * s.cell + Math.sin(boss.phase * 0.8) * s.cell * 1.5;
+  const minField = Math.min(s.cols, s.rows) * s.cell * 0.22;
+  const maxField = Math.min(s.cols, s.rows) * s.cell * 0.55;
+  boss.field = minField + (maxField - minField) * (boss.hp / boss.maxHp);
+  // standing on the inked (outside-clean) ground hurts
+  const cxp = (s.cols / 2) * s.cell;
+  const cyp = (s.rows / 2) * s.cell;
+  const p = s.player;
+  if (p.inv <= 0 && Math.hypot(p.x - cxp, p.y - cyp) > boss.field) {
+    p.hp--;
+    p.inv = PLAYER.invFrames;
+  }
+  boss.fire--;
+  if (boss.fire <= 0) {
+    boss.fire = 70;
+    const a = Math.atan2(p.y - boss.y, p.x - boss.x);
+    for (let i = -1; i <= 1; i++) fireBullet(s, boss.x, boss.y, a + i * 0.25, 3.2);
+  }
+};
+
+const stepFortress = (s: GameState, boss: Boss): void => {
+  // turrets fire while alive; once all are gone the exposed core fires faster
+  boss.phase += 1;
+  const exposed = boss.turrets.every((t) => t.dead);
+  boss.fire--;
+  if (boss.fire <= 0) {
+    if (exposed) {
+      boss.fire = 26;
+      const a = Math.atan2(s.player.y - boss.y, s.player.x - boss.x);
+      fireBullet(s, boss.x, boss.y, a, 4);
+    } else {
+      boss.fire = 40;
+      for (const t of boss.turrets) {
+        if (t.dead) continue;
+        const a = Math.atan2(s.player.y - t.y, s.player.x - t.x);
+        fireBullet(s, t.x, t.y, a, 3.2);
+      }
+    }
+  }
+};
+
+const stepCootie = (s: GameState, boss: Boss, rng: Rng): void => {
+  // the fortune-teller chomps: facets rotate, the open one cycles every chomp
+  boss.phase += 0.02;
+  boss.x = (s.cols / 2) * s.cell + Math.cos(boss.phase) * s.cell * 3;
+  boss.y = (s.rows / 2) * s.cell + Math.sin(boss.phase * 1.3) * s.cell * 2;
+  for (const f of boss.facets) f.ang += 0.02;
+  boss.fire--;
+  if (boss.fire <= 0) {
+    boss.fire = 55;
+    // chomp: open a different facet (the weak point) and spit shots from the others
+    const open = boss.facets.findIndex((f) => f.open);
+    boss.facets.forEach((f) => (f.open = false));
+    const next = (open + 1 + rng.int(boss.facets.length - 1)) % boss.facets.length;
+    boss.facets[next]!.open = true;
+    boss.facets.forEach((f) => {
+      if (!f.open) fireBullet(s, boss.x, boss.y, f.ang + boss.phase, 3.4);
+    });
+  }
+};
+
+const stepHand = (s: GameState, boss: Boss, rng: Rng): void => {
+  // the hand hovers above, draws adds, erases the player's cover, and scribbles down at the player
+  boss.phase += 0.02;
+  boss.x = (s.cols / 2) * s.cell + Math.cos(boss.phase) * s.cell * 4;
+  boss.y = s.rows * s.cell * 0.28 + Math.sin(boss.phase * 1.5) * s.cell;
+  boss.fire--;
+  if (boss.fire <= 0) {
+    boss.fire = 90;
+    boss.stage = (boss.stage + 1) % 3;
+    if (boss.stage === 0) {
+      // draw reinforcements
+      for (let i = 0; i < 2; i++) {
+        addFoe(s, FoeKind.Scribble, s.cell * (2 + rng.int(s.cols - 4)), s.cell * (s.rows - 3), rng);
+      }
+    } else if (boss.stage === 1) {
+      // erase a patch of the player's cover near them
+      const gx = Math.floor(s.player.x / s.cell);
+      const gy = Math.floor(s.player.y / s.cell);
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          if (cellAt(s, gx + ox, gy + oy) === Cell.Cardboard) setCell(s, gx + ox, gy + oy, Cell.Empty);
+        }
+      }
+    } else {
+      // scribble down: a burst aimed at the player
+      const a = Math.atan2(s.player.y - boss.y, s.player.x - boss.x);
+      for (let i = -2; i <= 2; i++) fireBullet(s, boss.x, boss.y, a + i * 0.18, 3.8);
+    }
+  }
+};
+
+/** Advance the active boss one tick. Caller guarantees boss is present and alive, player alive. */
+export const stepBoss = (s: GameState, rng: Rng): void => {
+  const boss = s.boss;
+  if (!boss || boss.dead) return;
+  if (boss.hitFlash > 0) boss.hitFlash--;
+  switch (boss.kind) {
+    case BossKind.Blot:
+      stepBlot(s, boss);
+      break;
+    case BossKind.Fortress:
+      stepFortress(s, boss);
+      break;
+    case BossKind.CootieCatcher:
+      stepCootie(s, boss, rng);
+      break;
+    case BossKind.Hand:
+      stepHand(s, boss, rng);
+      break;
+  }
+
+  // boss body touches the player
+  const p = s.player;
+  if (p.hp > 0 && p.inv <= 0 && Math.hypot(p.x - boss.x, p.y - boss.y) < boss.r + p.r) {
+    p.hp--;
+    p.inv = PLAYER.invFrames;
+  }
+};

@@ -146,6 +146,45 @@ export type Foe = {
   dead: boolean;
 };
 
+/** The four page-filling bosses (design §11). One per floor; HP = base × floor. */
+export const BossKind = {
+  Blot: 0, // floor 1 — growing ink-blob; clean ground shrinks
+  Fortress: 1, // floor 2 — shoot out cardboard turrets to expose the core
+  CootieCatcher: 2, // floor 3 — folded fortune-teller serpent; facets are weak points
+  Hand: 3, // floor 4 — the kid's hand; draws adds, erases cover; the reveal
+} as const;
+export type BossKindId = (typeof BossKind)[keyof typeof BossKind];
+
+/** A turret on The Fortress: destructible cardboard node; while any stand, the core is shielded. */
+export type BossTurret = { x: number; y: number; hp: number; dead: boolean };
+
+/** A facet on The Cootie-Catcher: only the currently-open facet is the weak point. */
+export type BossFacet = { ang: number; open: boolean };
+
+export type Boss = {
+  kind: BossKindId;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  /** sub-phase index (escalating patterns) */
+  stage: number;
+  /** generic timer/accumulator for the active pattern */
+  phase: number;
+  /** frames until the next attack */
+  fire: number;
+  /** brief flash frames after taking a hit (render feedback) */
+  hitFlash: number;
+  /** Fortress turrets (empty for other bosses) */
+  turrets: BossTurret[];
+  /** Cootie-Catcher facets (empty for other bosses) */
+  facets: BossFacet[];
+  /** The Blot's clean-ground radius shrinks; Hand's erase reach; reused per boss */
+  field: number;
+  dead: boolean;
+};
+
 /** A short-lived visual particle. Lives in sim so its motion is deterministic (used by tests too). */
 export type Particle = {
   x: number;
@@ -257,6 +296,8 @@ export type GameState = {
   player: Player;
   bullets: Bullet[];
   foes: Foe[];
+  /** the floor boss, present only in a Boss room until defeated */
+  boss: Boss | null;
   flames: Flame[];
   inkPools: InkPool[];
   parts: Particle[];

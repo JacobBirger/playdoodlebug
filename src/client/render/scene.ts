@@ -10,6 +10,7 @@ import { Phase } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank } from './tank';
+import { drawBoss } from './boss';
 import { drawHUD, drawGameOver, drawTitle, drawBarracks, drawWon, drawFloorIntro } from './hud';
 import { PLAYER, FLOOR_INTRO_FRAMES } from '../../shared/sim/constants';
 
@@ -102,6 +103,9 @@ export const renderScene = (
     }
   }
   ctx.lineCap = 'butt';
+
+  // boss (under foes/player so adds read on top)
+  if (s.boss && !s.boss.dead) drawBoss(ctx, b, s.boss, w, h);
 
   // foes
   for (const f of s.foes) drawFoe(ctx, b, f, s.player.x, s.player.y);

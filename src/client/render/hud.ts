@@ -234,14 +234,19 @@ export const drawGameOver = (
 };
 
 export const drawWon = (ctx: CanvasRenderingContext2D, w: number, h: number): void => {
-  ctx.fillStyle = 'rgba(243,239,225,.86)';
+  ctx.fillStyle = 'rgba(243,239,225,.9)';
   ctx.fillRect(0, 0, w, h);
   ctx.textAlign = 'center';
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '44px "Gloria Hallelujah"';
-  ctx.fillText('the last page.', w / 2, h / 2 - 10);
+  ctx.fillText('the bell rang.', w / 2, h / 2 - 54);
+  // the reveal — the whole war was a doodle made during a boring class (design §11)
   ctx.fillStyle = PALETTE.graphite;
-  ctx.font = '18px "Patrick Hand"';
-  ctx.fillText('you reached the hand. press R to begin a new notebook.', w / 2, h / 2 + 26);
+  ctx.font = '16px "Patrick Hand"';
+  ctx.fillText('the hand set down the pen and closed the notebook.', w / 2, h / 2 - 18);
+  ctx.fillText('you were a scribble in the margins — and you won the right to exist.', w / 2, h / 2 + 6);
+  ctx.fillStyle = PALETTE.margin;
+  ctx.font = '18px "Gloria Hallelujah"';
+  ctx.fillText('press R to start a new notebook', w / 2, h / 2 + 52);
   ctx.textAlign = 'left';
 };

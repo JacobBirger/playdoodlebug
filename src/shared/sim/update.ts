@@ -7,6 +7,7 @@
 import type { Game } from './state';
 import { advanceRoom, restart, takeOffer } from './state';
 import {
+  BossKind,
   Cell,
   Phase,
   PenId,
@@ -32,6 +33,7 @@ import {
 } from './constants';
 import { buildRoom, cardKey, cellAt, hitCard, moveCircle, setCell, solidAt } from './world';
 import { spawnFoes, foeCount, stepFoe } from './foes';
+import { stepBoss, damageBoss, bossVulnerable } from './boss';
 import { makeRng, type Rng } from './rng';
 
 const puff = (s: GameState, rng: Rng, x: number, y: number, col: string): void => {
@@ -227,8 +229,53 @@ const updatePlayerBullets = (s: GameState, rng: Rng): void => {
         }
       }
     }
+    // hit the boss (turrets / facets / core)
+    if (s.boss && !s.boss.dead && b.life > 0) hitBoss(s, rng, b);
   }
   s.bullets = s.bullets.filter((b) => b.life > 0);
+};
+
+/** A player bullet `b` strikes the boss: route to a turret, the open facet, or the core. */
+const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void => {
+  const boss = s.boss!;
+  // Fortress: cardboard turrets must be shot out first
+  if (boss.kind === BossKind.Fortress) {
+    for (const t of boss.turrets) {
+      if (t.dead) continue;
+      if ((b.x - t.x) ** 2 + (b.y - t.y) ** 2 < (s.cell * 0.7) ** 2) {
+        t.hp--;
+        boss.hitFlash = 4;
+        for (let i = 0; i < 6; i++) puff(s, rng, t.x, t.y, 'board');
+        if (t.hp <= 0) {
+          t.dead = true;
+          for (let i = 0; i < 10; i++) puff(s, rng, t.x, t.y, 'boardLine');
+        }
+        if (b.pierce <= 0) b.life = 0;
+        return;
+      }
+    }
+  }
+  // Cootie-Catcher: only the open facet damages the core
+  if (boss.kind === BossKind.CootieCatcher) {
+    const open = boss.facets.find((f) => f.open);
+    if (open) {
+      const fx = boss.x + Math.cos(open.ang + boss.phase) * (boss.r + 6);
+      const fy = boss.y + Math.sin(open.ang + boss.phase) * (boss.r + 6);
+      if ((b.x - fx) ** 2 + (b.y - fy) ** 2 < (s.cell * 0.7) ** 2) {
+        damageBoss(boss, 1);
+        for (let i = 0; i < 8; i++) puff(s, rng, fx, fy, 'foe');
+        if (b.pierce <= 0) b.life = 0;
+      }
+      return;
+    }
+    return;
+  }
+  // Blot / Hand / exposed Fortress core: hit the body
+  if (bossVulnerable(boss) && (b.x - boss.x) ** 2 + (b.y - boss.y) ** 2 < (boss.r + BULLET.radius) ** 2) {
+    damageBoss(boss, 1);
+    for (let i = 0; i < 8; i++) puff(s, rng, b.x, b.y, 'ink');
+    if (b.pierce <= 0) b.life = 0;
+  }
 };
 
 const updateFlames = (s: GameState, rng: Rng): void => {
@@ -248,6 +295,12 @@ const updateFlames = (s: GameState, rng: Rng): void => {
     for (const f of s.foes) {
       if (f.dead || f.shielded) continue;
       if ((fl.x - f.x) ** 2 + (fl.y - f.y) ** 2 < (f.r + 6) ** 2) killFoe(s, rng, f);
+    }
+    // SCORCH can chip the exposed boss core
+    if (s.boss && !s.boss.dead && bossVulnerable(s.boss)) {
+      if ((fl.x - s.boss.x) ** 2 + (fl.y - s.boss.y) ** 2 < (s.boss.r + 6) ** 2) {
+        if (s.tick % 4 === 0) damageBoss(s.boss, 1);
+      }
     }
   }
   s.flames = s.flames.filter((f) => f.life > 0);
@@ -339,10 +392,14 @@ const updateParticles = (s: GameState): void => {
   s.parts = s.parts.filter((p) => p.life > 0);
 };
 
+/** A room is clear when no foes remain and any boss is dead. */
+const roomCleared = (s: GameState): boolean =>
+  s.foes.length === 0 && (!s.boss || s.boss.dead);
+
 /** Place the exit tear once the room is clear, then advance when the player reaches it. */
 const updateExit = (game: Game): void => {
   const s = game.state;
-  if (s.foes.length === 0 && !s.exit) {
+  if (roomCleared(s) && !s.exit) {
     let ex = (2 + game.rng.next() * (s.cols - 4)) * s.cell;
     let ey = (2 + game.rng.next() * (s.rows - 4)) * s.cell;
     let t = 0;
@@ -417,6 +474,7 @@ export const update = (game: Game, input: Input): void => {
   updateFlames(s, game.rng);
   updateFire(s);
   updateFoes(s, game.rng);
+  if (s.boss && !s.boss.dead && s.player.hp > 0) stepBoss(s, game.rng);
   updateFoeBullets(s, game.rng);
   updateInkPools(s, game.rng);
   updateParticles(s);

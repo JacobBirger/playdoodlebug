@@ -1,0 +1,164 @@
+/**
+ * Boss rendering — one giant doodle per floor, plus a health bar across the top. Reads boss sim
+ * state only. Each boss looks distinct: an ink-blob, a turreted fort, a folded cootie-catcher, and
+ * the kid's hand. hitFlash whitens the body briefly for hit feedback.
+ */
+import { PALETTE } from '../../shared/palette';
+import { BossKind, type Boss } from '../../shared/sim/types';
+import type { Boil } from './doodle';
+import { wcircle, wline, wrect } from './doodle';
+
+const bossName = (k: number): string => {
+  switch (k) {
+    case BossKind.Blot:
+      return 'THE BLOT';
+    case BossKind.Fortress:
+      return 'THE FORTRESS';
+    case BossKind.CootieCatcher:
+      return 'THE COOTIE-CATCHER';
+    default:
+      return 'THE HAND';
+  }
+};
+
+const drawBlot = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss, w: number, h: number): void => {
+  // the clean ground is the safe zone; everything outside boss.field is inked
+  const cx = w / 2;
+  const cy = h / 2;
+  ctx.save();
+  ctx.fillStyle = 'rgba(31,42,82,0.16)';
+  ctx.fillRect(0, 0, w, h);
+  // punch a clean hole
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(cx, cy, boss.field, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // the blob itself
+  ctx.fillStyle = boss.hitFlash > 0 ? '#6a76b5' : PALETTE.ink;
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, boss.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2;
+  wcircle(ctx, b, boss.x, boss.y, boss.r + 3, 3);
+};
+
+const drawFortress = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // the core
+  const exposed = boss.turrets.every((t) => t.dead);
+  ctx.fillStyle = boss.hitFlash > 0 ? '#9a76b5' : exposed ? PALETTE.scorch : PALETTE.tape;
+  ctx.fillRect(boss.x - 22, boss.y - 22, 44, 44);
+  ctx.strokeStyle = PALETTE.graphite;
+  ctx.lineWidth = 2.4;
+  wrect(ctx, b, boss.x - 22, boss.y - 22, 44, 44, 2);
+  if (exposed) {
+    ctx.strokeStyle = PALETTE.scorch;
+    wcircle(ctx, b, boss.x, boss.y, 14, 2);
+  }
+  // cardboard turrets
+  for (const t of boss.turrets) {
+    if (t.dead) continue;
+    ctx.fillStyle = PALETTE.board;
+    ctx.globalAlpha = t.hp >= 3 ? 1 : 0.85;
+    ctx.fillRect(t.x - 15, t.y - 15, 30, 30);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = PALETTE.boardLine;
+    ctx.lineWidth = 2;
+    wrect(ctx, b, t.x - 15, t.y - 15, 30, 30, 1.6);
+    if (t.hp < 3) {
+      ctx.strokeStyle = PALETTE.ink;
+      wline(ctx, b, t.x - 10, t.y - 8, t.x + 10, t.y + 9, 2.2);
+    }
+  }
+};
+
+const drawCootie = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // a folded fortune-teller: four facets; the open one glows as the weak point
+  ctx.fillStyle = boss.hitFlash > 0 ? '#9a76b5' : PALETTE.paper;
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, boss.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2;
+  wcircle(ctx, b, boss.x, boss.y, boss.r, 2);
+  for (const f of boss.facets) {
+    const ang = f.ang + boss.phase;
+    const fx = boss.x + Math.cos(ang) * (boss.r + 6);
+    const fy = boss.y + Math.sin(ang) * (boss.r + 6);
+    // crease lines to each facet
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1.5;
+    wline(ctx, b, boss.x, boss.y, fx, fy, 1.5);
+    ctx.fillStyle = f.open ? PALETTE.margin : PALETTE.foe;
+    ctx.beginPath();
+    ctx.arc(fx, fy, f.open ? 11 : 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    wcircle(ctx, b, fx, fy, f.open ? 11 : 8, 1.4);
+  }
+};
+
+const drawHand = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // a big sketched hand gripping a pen, hovering
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+  ctx.fillStyle = boss.hitFlash > 0 ? '#e9c9b0' : '#e8d3bf';
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2.4;
+  // palm
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 30, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  wcircle(ctx, b, 0, 0, 26, 3);
+  // fingers
+  for (let i = -2; i <= 2; i++) {
+    ctx.fillRect(i * 11 - 4, -34, 8, 18);
+    wrect(ctx, b, i * 11 - 4, -34, 8, 18, 1.4);
+  }
+  // the pen it holds, angled down
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 4;
+  wline(ctx, b, 6, 6, 30, 40, 1.6);
+  ctx.restore();
+};
+
+export const drawBoss = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  boss: Boss,
+  w: number,
+  h: number
+): void => {
+  switch (boss.kind) {
+    case BossKind.Blot:
+      drawBlot(ctx, b, boss, w, h);
+      break;
+    case BossKind.Fortress:
+      drawFortress(ctx, b, boss);
+      break;
+    case BossKind.CootieCatcher:
+      drawCootie(ctx, b, boss);
+      break;
+    case BossKind.Hand:
+      drawHand(ctx, b, boss);
+      break;
+  }
+
+  // health bar across the top
+  const pad = 60;
+  const barW = w - pad * 2;
+  const y = 70;
+  ctx.fillStyle = 'rgba(31,42,82,0.15)';
+  ctx.fillRect(pad, y, barW, 12);
+  ctx.fillStyle = PALETTE.margin;
+  ctx.fillRect(pad, y, barW * Math.max(0, boss.hp / boss.maxHp), 12);
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(pad, y, barW, 12);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '16px "Gloria Hallelujah"';
+  ctx.fillText(bossName(boss.kind), w / 2, y - 6);
+  ctx.textAlign = 'left';
+};
