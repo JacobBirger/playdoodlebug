@@ -4,6 +4,8 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { boot, type GameHandle } from './boot';
 import { trpc } from './trpc';
+import { RoomEditor } from './RoomEditor';
+import { RoomGallery } from './RoomGallery';
 import type { RunScore } from '../shared/sim/score';
 import { shareLine } from '../shared/sim/score';
 import type { LeaderboardView } from '../shared/daily';
@@ -18,6 +20,8 @@ export const App = () => {
   const [result, setResult] = useState<RunScore | null>(null);
   const [board, setBoard] = useState<LeaderboardView | null>(null);
   const [myRank, setMyRank] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [gallery, setGallery] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -46,18 +50,21 @@ export const App = () => {
       })();
     };
 
-    // fetch today's shared seed, then boot the game with it
+    // fetch today's shared seed + community-room pool, then boot the game with them
     void (async () => {
       let seed: number | undefined;
+      let pool: { author: string; data: string }[] = [];
       try {
         const daily = await trpc.daily.get.query();
         seed = daily.seed;
+        pool = daily.pool;
       } catch {
         /* fall back to the local seed inside boot */
       }
       if (cancelled || !canvasRef.current) return;
       handle = boot(canvasRef.current, {
         seed,
+        pool,
         onRunEnd,
         onRunStart: () => {
           setResult(null);
@@ -83,9 +90,19 @@ export const App = () => {
   return (
     <div id="stage">
       <canvas id="doodle" ref={canvasRef} aria-label="DOODLEBUG game board" />
+      <div className="corner-btns">
+        <button className="draw-room-btn" onClick={() => setGallery(true)}>
+          ▦ gallery
+        </button>
+        <button className="draw-room-btn" onClick={() => setEditing(true)}>
+          ✎ draw a room
+        </button>
+      </div>
       {result && (
         <RunOverlay result={result} board={board} myRank={myRank} onDismiss={dismiss} />
       )}
+      {editing && <RoomEditor onClose={() => setEditing(false)} />}
+      {gallery && <RoomGallery onClose={() => setGallery(false)} />}
     </div>
   );
 };

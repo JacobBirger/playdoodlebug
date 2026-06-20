@@ -11,7 +11,15 @@ import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank } from './tank';
 import { drawBoss } from './boss';
-import { drawHUD, drawGameOver, drawTitle, drawBarracks, drawWon, drawFloorIntro } from './hud';
+import {
+  drawHUD,
+  drawGameOver,
+  drawTitle,
+  drawBarracks,
+  drawWon,
+  drawFloorIntro,
+  drawRoomCredit,
+} from './hud';
 import { PLAYER, FLOOR_INTRO_FRAMES } from '../../shared/sim/constants';
 
 const partColor = (key: string): string => {
@@ -139,6 +147,7 @@ export const renderScene = (
   }
 
   drawHUD(ctx, b, s);
+  if (s.roomAuthor && s.phase === Phase.Playing) drawRoomCredit(ctx, w, s.roomAuthor);
   if (!flags.started) drawTitle(ctx, w, h);
   else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s.offers);
   else if (s.phase === Phase.Won && !flags.suppressEndText) drawWon(ctx, w, h);

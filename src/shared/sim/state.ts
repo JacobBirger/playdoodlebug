@@ -19,10 +19,16 @@ import { generateDungeon } from './gen';
 import { buildRoom, clearPocket } from './world';
 import { spawnFoes, foeCount } from './foes';
 import { spawnBoss } from './boss';
+import { stampSerializedRoom } from './ugc';
+
+/** A community room available to inject: its author + serialized tiles. */
+export type PoolRoom = { author: string; data: string };
 
 export type Game = {
   state: GameState;
   rng: Rng;
+  /** approved community rooms eligible for injection into enemy slots (design §10B) */
+  pool: PoolRoom[];
 };
 
 const freshPlayer = (cell: number, cols: number, rows: number) => ({
@@ -87,6 +93,7 @@ export const loadCurrentRoom = (game: Game): void => {
   s.parts = [];
   s.offers = [];
   s.boss = null;
+  s.roomAuthor = null;
   s.player.glue = 0;
 
   buildRoom(s, game.rng, s.surface);
@@ -104,12 +111,26 @@ export const loadCurrentRoom = (game: Game): void => {
     clearPocket(s, s.player.x, s.player.y, 1); // never spawn inside a wall
     s.phase = Phase.Playing;
   } else {
-    spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
+    // Enemy room: deterministically maybe swap in a community-authored room (design §10B).
+    // Never on floor 1 room 1 (keep the opening clean), ~35% chance elsewhere when a pool exists.
+    const eligible = game.pool.length > 0 && !(s.floor === 0 && s.roomIndex === 0);
+    if (eligible && game.rng.next() < 0.35) {
+      const picked = game.pool[game.rng.int(game.pool.length)]!;
+      stampSerializedRoom(s, picked.data, picked.author, game.rng);
+    } else {
+      spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
+    }
     s.phase = Phase.Playing;
   }
 };
 
-export const createGame = (seed: number, cols: number, rows: number, cell: number): Game => {
+export const createGame = (
+  seed: number,
+  cols: number,
+  rows: number,
+  cell: number,
+  pool: PoolRoom[] = []
+): Game => {
   const dungeon: Dungeon = generateDungeon(seed);
   const state: GameState = {
     seed,
@@ -137,9 +158,10 @@ export const createGame = (seed: number, cols: number, rows: number, cell: numbe
     phase: Phase.Playing,
     floorIntro: FLOOR_INTRO_FRAMES,
     style: emptyStyle(),
+    roomAuthor: null,
     tick: 0,
   };
-  const game: Game = { state, rng: makeRng(seed) };
+  const game: Game = { state, rng: makeRng(seed), pool };
   loadCurrentRoom(game);
   return game;
 };

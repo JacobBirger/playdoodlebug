@@ -143,6 +143,22 @@ export const drawFloorIntro = (
   ctx.textAlign = 'left';
 };
 
+/** Credit a community room's author, scrawled on the wall (design §10B — authorship is the hook). */
+export const drawRoomCredit = (
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  author: string
+): void => {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '13px "Patrick Hand"';
+  ctx.globalAlpha = 0.75;
+  ctx.fillText(`a room drawn by u/${author}`, w / 2, 92);
+  ctx.restore();
+  ctx.textAlign = 'left';
+};
+
 export const drawTitle = (ctx: CanvasRenderingContext2D, w: number, h: number): void => {
   ctx.fillStyle = 'rgba(243,239,225,.78)';
   ctx.fillRect(0, 0, w, h);

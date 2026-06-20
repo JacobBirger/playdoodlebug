@@ -5,6 +5,7 @@ import { context, reddit } from '@devvit/web/server';
 import { countDecrement, countGet, countIncrement } from './core/count';
 import { getLeaderboard, submitScore } from './core/leaderboard';
 import { updateFlairForDepth } from './core/flair';
+import { getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { dateKey, seedForDate } from '../shared/daily';
 import { z } from 'zod';
 
@@ -64,12 +65,33 @@ export const appRouter = t.router({
     }),
   }),
 
-  /** Daily Doodle: today's shared seed + the player's identity. */
+  /** Daily Doodle: today's shared seed + the player's identity + the live community-room pool. */
   daily: t.router({
     get: publicProcedure.query(async () => {
       const date = dateKey();
+      const [username, pool] = await Promise.all([
+        reddit.getCurrentUsername(),
+        getApprovedPool(),
+      ]);
+      return { date, seed: seedForDate(date), username: username ?? null, pool };
+    }),
+  }),
+
+  /** Community rooms: submit, vote, browse (design §10B). */
+  rooms: t.router({
+    submit: publicProcedure.input(z.object({ data: z.string().max(400) })).mutation(async ({ input }) => {
       const username = await reddit.getCurrentUsername();
-      return { date, seed: seedForDate(date), username: username ?? null };
+      if (!username) return { ok: false as const, reason: 'sign in to submit' };
+      return await submitRoom(username, input.data);
+    }),
+    vote: publicProcedure
+      .input(z.object({ id: z.string(), delta: z.number() }))
+      .mutation(async ({ input }) => {
+        const votes = await voteRoom(input.id, input.delta);
+        return { votes };
+      }),
+    top: publicProcedure.query(async () => {
+      return await getTopRooms();
     }),
   }),
 

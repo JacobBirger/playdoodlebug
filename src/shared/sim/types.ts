@@ -313,6 +313,8 @@ export type GameState = {
   floorIntro: number;
   /** style metrics for the leaderboard "style" score (design §10A) */
   style: StyleTally;
+  /** if the current room is a community submission, the author to credit on the wall (else null) */
+  roomAuthor: string | null;
   /** monotonically increasing sim tick — drives any time-based determinism */
   tick: number;
 };
