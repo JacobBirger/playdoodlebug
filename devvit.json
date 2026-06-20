@@ -23,8 +23,8 @@
   "menu": {
     "items": [
       {
-        "label": "Create a new post",
-        "description": "playdoodlebug",
+        "label": "New DOODLEBUG post",
+        "description": "Create a DOODLEBUG game post",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
