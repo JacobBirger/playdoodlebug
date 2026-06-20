@@ -1,17 +1,24 @@
 /**
  * Input collector: turns raw DOM events into the sim's plain Input value each frame.
- * Edge-triggered actions (swap pen, restart) are latched here and consumed once, so the sim sees
- * them on exactly one tick — keeping behaviour identical to a replayed input log.
+ * Desktop: WASD/arrows drive, mouse aims, click/space fires, Q/R/1-3 for swap/restart/pick.
+ * Touch (mobile twin-stick): the LEFT half of the screen is a virtual move stick (drag from the
+ * touch origin), the RIGHT half aims the turret and fires while held.
+ *
+ * Edge-triggered actions (swap/restart/pick) are latched and consumed once so the sim sees them on
+ * exactly one tick — identical to a replayed input log.
  */
 import { emptyInput, type Input } from '../shared/sim/types';
 
 export type InputController = {
-  /** build this frame's Input, given the current canvas->world mapping; clears edge latches */
   sample: () => Input;
-  /** true once the player has pressed anything (dismisses the title) */
   started: () => boolean;
+  /** live virtual move-stick state for an on-screen hint (mobile), or null when inactive */
+  touchStick: () => { ox: number; oy: number; dx: number; dy: number } | null;
   detach: () => void;
 };
+
+const MOVE_DEADZONE = 12; // px before the move stick registers
+const MOVE_RANGE = 60; // px for full tilt
 
 export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   const keys: Record<string, boolean> = {};
@@ -21,6 +28,15 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   let restartLatched = false;
   let pickLatched: 0 | 1 | 2 | 3 = 0;
   let started = false;
+
+  // touch state: one finger drives (left half), one aims+fires (right half)
+  let moveId: number | null = null;
+  let moveOX = 0;
+  let moveOY = 0;
+  let moveDX = 0;
+  let moveDY = 0;
+  let aimId: number | null = null;
+  let touchFiring = false;
 
   const onKeyDown = (e: KeyboardEvent): void => {
     const k = e.key.toLowerCase();
@@ -46,23 +62,60 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   const onMouseMove = (e: MouseEvent): void => mapPointer(e.clientX, e.clientY);
   const onMouseDown = (e: MouseEvent): void => {
     mapPointer(e.clientX, e.clientY);
-    keys[' '] = true; // hold-to-fire while mouse is down
+    keys[' '] = true;
     started = true;
   };
   const onMouseUp = (): void => {
     keys[' '] = false;
   };
+
+  // ---- touch (twin-stick) ----
+  const isLeftHalf = (clientX: number): boolean => {
+    const r = canvas.getBoundingClientRect();
+    return clientX - r.left < r.width / 2;
+  };
+
   const onTouchStart = (e: TouchEvent): void => {
-    const t = e.touches[0];
-    if (t) {
-      mapPointer(t.clientX, t.clientY);
-      keys[' '] = true;
+    for (const t of Array.from(e.changedTouches)) {
+      if (isLeftHalf(t.clientX) && moveId === null) {
+        moveId = t.identifier;
+        moveOX = t.clientX;
+        moveOY = t.clientY;
+        moveDX = 0;
+        moveDY = 0;
+      } else if (aimId === null) {
+        aimId = t.identifier;
+        mapPointer(t.clientX, t.clientY);
+        touchFiring = true;
+      }
     }
     started = true;
     e.preventDefault();
   };
-  const onTouchEnd = (): void => {
-    keys[' '] = false;
+
+  const onTouchMove = (e: TouchEvent): void => {
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === moveId) {
+        moveDX = t.clientX - moveOX;
+        moveDY = t.clientY - moveOY;
+      } else if (t.identifier === aimId) {
+        mapPointer(t.clientX, t.clientY);
+      }
+    }
+    e.preventDefault();
+  };
+
+  const endTouch = (e: TouchEvent): void => {
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === moveId) {
+        moveId = null;
+        moveDX = 0;
+        moveDY = 0;
+      } else if (t.identifier === aimId) {
+        aimId = null;
+        touchFiring = false;
+      }
+    }
   };
 
   window.addEventListener('keydown', onKeyDown);
@@ -71,17 +124,36 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   canvas.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
   canvas.addEventListener('touchstart', onTouchStart, { passive: false });
-  window.addEventListener('touchend', onTouchEnd);
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  window.addEventListener('touchend', endTouch);
+  window.addEventListener('touchcancel', endTouch);
+
+  // translate the move-stick vector into the sim's 4 movement booleans (with a deadzone)
+  const stickToDir = (): { up: boolean; down: boolean; left: boolean; right: boolean } => {
+    const mag = Math.hypot(moveDX, moveDY);
+    if (moveId === null || mag < MOVE_DEADZONE) {
+      return { up: false, down: false, left: false, right: false };
+    }
+    const nx = moveDX / mag;
+    const ny = moveDY / mag;
+    return {
+      right: nx > 0.38,
+      left: nx < -0.38,
+      down: ny > 0.38,
+      up: ny < -0.38,
+    };
+  };
 
   return {
     sample: (): Input => {
+      const stick = stickToDir();
       const input: Input = {
         ...emptyInput(),
-        up: !!(keys['w'] || keys['arrowup']),
-        down: !!(keys['s'] || keys['arrowdown']),
-        left: !!(keys['a'] || keys['arrowleft']),
-        right: !!(keys['d'] || keys['arrowright']),
-        fire: !!keys[' '],
+        up: !!(keys['w'] || keys['arrowup']) || stick.up,
+        down: !!(keys['s'] || keys['arrowdown']) || stick.down,
+        left: !!(keys['a'] || keys['arrowleft']) || stick.left,
+        right: !!(keys['d'] || keys['arrowright']) || stick.right,
+        fire: !!keys[' '] || touchFiring,
         swap: swapLatched,
         restart: restartLatched,
         pick: pickLatched,
@@ -94,6 +166,20 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
       return input;
     },
     started: () => started,
+    touchStick: () => {
+      if (moveId === null) return null;
+      const mag = Math.hypot(moveDX, moveDY);
+      const clamp = Math.min(mag, MOVE_RANGE);
+      const a = Math.atan2(moveDY, moveDX);
+      const r = canvas.getBoundingClientRect();
+      const scale = canvas.width / r.width;
+      return {
+        ox: (moveOX - r.left) * scale,
+        oy: (moveOY - r.top) * scale,
+        dx: Math.cos(a) * clamp * scale,
+        dy: Math.sin(a) * clamp * scale,
+      };
+    },
     detach: () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -101,7 +187,9 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
       canvas.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       canvas.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', endTouch);
+      window.removeEventListener('touchcancel', endTouch);
     },
   };
 };

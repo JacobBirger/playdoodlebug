@@ -172,7 +172,12 @@ export const drawTitle = (ctx: CanvasRenderingContext2D, w: number, h: number): 
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '18px "Patrick Hand"';
   ctx.fillText('WASD / arrows — drive      mouse — aim      click / space — fire', w / 2, h / 2 + 30);
-  ctx.fillText('Q — swap pen     clear the room, find the tear, repeat', w / 2, h / 2 + 54);
+  ctx.font = '14px "Patrick Hand"';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.fillText('on touch: left side drives · right side aims & fires', w / 2, h / 2 + 50);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '18px "Patrick Hand"';
+  ctx.fillText('Q — swap pen     clear the room, find the tear, repeat', w / 2, h / 2 + 72);
   ctx.fillStyle = PALETTE.margin;
   ctx.font = '16px "Gloria Hallelujah"';
   ctx.fillText('press anything to begin', w / 2, h / 2 + 96);

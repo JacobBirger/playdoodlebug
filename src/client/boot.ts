@@ -137,6 +137,23 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     ctx.translate(shake.x, shake.y);
     renderScene(ctx, boil, game.state, { started: input.started(), suppressEndText: true });
     ctx.restore();
+
+    // on-screen virtual joystick hint (mobile only — null on desktop)
+    const stick = input.touchStick();
+    if (stick) {
+      ctx.save();
+      ctx.globalAlpha = 0.3;
+      ctx.strokeStyle = '#1f2a52';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(stick.ox, stick.oy, 38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#1f2a52';
+      ctx.beginPath();
+      ctx.arc(stick.ox + stick.dx, stick.oy + stick.dy, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
