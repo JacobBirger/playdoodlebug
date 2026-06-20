@@ -128,7 +128,56 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   const total = ROOM_COLS * ROOM_ROWS;
   if (open < total * 0.35) return { ok: false, reason: 'leave more open floor to move' };
   if (solid > total * 0.5) return { ok: false, reason: 'too many walls' };
+
+  // Anti-softlock: from the player's spawn (room centre) you must be able to REACH every enemy.
+  // Tape-steel and staples are hard blockers; cardboard is breakable (you can shoot through it) so
+  // it counts as reachable. Prevents walling yourself in or fencing off an enemy you can never clear.
+  const reach = reachability(room);
+  if (!reach.spawnOpen) return { ok: false, reason: "don't block the centre — that's your spawn" };
+  if (!reach.allEnemiesReachable) {
+    return { ok: false, reason: 'an enemy is walled off — every enemy must be reachable' };
+  }
   return { ok: true };
+};
+
+/** Reachability of enemies + spawn from the room centre, treating only Tape/Staples as hard walls. */
+const reachability = (
+  room: AuthoredRoom
+): { spawnOpen: boolean; allEnemiesReachable: boolean } => {
+  const cx = Math.floor(ROOM_COLS / 2);
+  const cy = Math.floor(ROOM_ROWS / 2);
+  const hardWall = (t: TileId): boolean => t === Tile.Tape || t === Tile.Staples;
+
+  if (hardWall(room.tiles[cy]![cx]!)) return { spawnOpen: false, allEnemiesReachable: false };
+
+  const seen = Array.from({ length: ROOM_ROWS }, () => Array<boolean>(ROOM_COLS).fill(false));
+  const stack: Array<[number, number]> = [[cx, cy]];
+  seen[cy]![cx] = true;
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= ROOM_COLS || ny >= ROOM_ROWS) continue;
+      if (seen[ny]![nx]) continue;
+      if (hardWall(room.tiles[ny]![nx]!)) continue; // can't pass tape/staples
+      seen[ny]![nx] = true;
+      stack.push([nx, ny]);
+    }
+  }
+
+  let allEnemiesReachable = true;
+  for (let y = 0; y < ROOM_ROWS; y++) {
+    for (let x = 0; x < ROOM_COLS; x++) {
+      if (isEnemyTile(room.tiles[y]![x]!) && !seen[y]![x]) allEnemiesReachable = false;
+    }
+  }
+  return { spawnOpen: true, allEnemiesReachable };
 };
 
 /** Map an enemy tile to its FoeKind id (FoeKind values are stable: Scribble 0, Spiral 1, Plane 2, Spitwad 3). */

@@ -238,6 +238,12 @@ body,
   color: var(--paper);
   border-color: var(--margin);
 }
+.btn.ghost.danger {
+  color: var(--margin);
+  border-color: var(--margin);
+  font-size: 12px;
+  padding: 2px 8px;
+}
 
 /* ---- inline splash (feed view) ---- */
 .splash {

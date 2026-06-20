@@ -12,6 +12,7 @@ import {
   ROOM_COLS,
   ROOM_ROWS,
   Tile,
+  deserializeRoom,
   emptyRoom,
   serializeRoom,
   validateRoom,
@@ -54,36 +55,52 @@ const TILE_GLYPH: Record<number, string> = {
 export const RoomEditor = ({
   onClose,
   onTest,
+  initialData,
+  testedData,
+  onChange,
 }: {
   onClose: () => void;
   onTest: (data: string) => void;
+  /** the room being authored, serialized — lifted to App so it survives the test round-trip */
+  initialData: string;
+  /** the serialized room the player has already playtested (submit is gated on testing) */
+  testedData: string | null;
+  /** report edits up so App keeps the authoritative copy + knows when it diverges from tested */
+  onChange: (data: string) => void;
 }) => {
-  const [room, setRoom] = useState<AuthoredRoom>(() => emptyRoom());
+  const [room, setRoom] = useState<AuthoredRoom>(() =>
+    initialData ? deserializeRoom(initialData) : emptyRoom()
+  );
   const [tool, setTool] = useState<TileId>(Tile.Cardboard);
   const [painting, setPainting] = useState(false);
   const [status, setStatus] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
   const validity = useMemo(() => validateRoom(room), [room]);
+  const data = useMemo(() => serializeRoom(room), [room]);
+  const tested = testedData === data; // must playtest THIS exact room before submitting
+
+  const update = (next: AuthoredRoom): void => {
+    setRoom(next);
+    onChange(serializeRoom(next));
+  };
 
   const paint = (x: number, y: number): void => {
-    setRoom((prev) => {
-      if (prev.tiles[y]![x] === tool) return prev;
-      const tiles = prev.tiles.map((r) => r.slice());
-      tiles[y]![x] = tool;
-      return { tiles };
-    });
+    if (room.tiles[y]![x] === tool) return;
+    const tiles = room.tiles.map((r) => r.slice());
+    tiles[y]![x] = tool;
+    update({ tiles });
   };
 
   const submit = async (): Promise<void> => {
-    if (!validity.ok || submitting) return;
+    if (!validity.ok || !tested || submitting) return;
     setSubmitting(true);
     setStatus('');
     try {
       const res = await trpc.rooms.submit.mutate({ data: serializeRoom(room) });
       if (res.ok) {
         setStatus('submitted! the class will vote on it.');
-        setRoom(emptyRoom());
+        update(emptyRoom());
       } else {
         setStatus(res.reason);
       }
@@ -144,28 +161,30 @@ export const RoomEditor = ({
 
         <div className="editor-footer">
           <span className={`editor-valid ${validity.ok ? 'ok' : 'bad'}`}>
-            {status || (validity.ok ? 'ready to submit' : validity.reason)}
+            {status ||
+              (!validity.ok
+                ? validity.reason
+                : !tested
+                  ? 'playtest it before you can submit'
+                  : 'tested — ready to submit')}
           </span>
           <div className="editor-actions">
-            <button className="btn ghost" onClick={() => setRoom(emptyRoom())}>
+            <button className="btn ghost" onClick={() => update(emptyRoom())}>
               clear
             </button>
             <button className="btn ghost" onClick={onClose}>
               close
             </button>
-            <button
-              className="btn ghost"
-              disabled={!validity.ok}
-              onClick={() => onTest(serializeRoom(room))}
-            >
+            <button className="btn ghost" disabled={!validity.ok} onClick={() => onTest(data)}>
               ▶ test it
             </button>
             <button
               className="btn primary"
-              disabled={!validity.ok || submitting}
+              disabled={!validity.ok || !tested || submitting}
+              title={!tested ? 'playtest the room first' : ''}
               onClick={() => void submit()}
             >
-              {submitting ? 'submitting…' : 'submit'}
+              {submitting ? 'submitting…' : tested ? 'submit' : 'test first'}
             </button>
           </div>
         </div>

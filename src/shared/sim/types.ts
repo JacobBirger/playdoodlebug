@@ -91,6 +91,7 @@ export const FoeKind = {
   Spitwad: 3, // pops out of smudge cover, fires, hides
   Pushpin: 4, // invulnerable except the moment it pops out to fire
   Eraser: 5, // support drone: rubs out the player's shots & cover
+  Doodlebug: 6, // the namesake: buzzes, then goes silent and dive-bombs (audio-tell)
 } as const;
 export type FoeKindId = (typeof FoeKind)[keyof typeof FoeKind];
 

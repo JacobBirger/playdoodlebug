@@ -5,7 +5,7 @@ import { context, reddit } from '@devvit/web/server';
 import { countDecrement, countGet, countIncrement } from './core/count';
 import { getLeaderboard, submitScore } from './core/leaderboard';
 import { updateFlairForDepth } from './core/flair';
-import { getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
+import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { dateKey, seedForDate } from '../shared/daily';
 import { z } from 'zod';
 
@@ -93,7 +93,13 @@ export const appRouter = t.router({
       }),
     top: publicProcedure.query(async () => {
       const username = await reddit.getCurrentUsername();
-      return await getTopRooms(username ?? null);
+      const rooms = await getTopRooms(username ?? null);
+      return { rooms, me: username ?? null };
+    }),
+    delete: publicProcedure.input(z.object({ id: z.string() })).mutation(async ({ input }) => {
+      const username = await reddit.getCurrentUsername();
+      if (!username) return { ok: false as const, reason: 'sign in to delete' };
+      return await deleteRoom(input.id, username);
     }),
   }),
 

@@ -133,7 +133,11 @@ export type JuiceSnapshot = {
   bossAlive: boolean;
   bullets: number;
   cardCount: number;
+  /** a doodlebug is hovering (buzzing) — drives the audio tell; goes false as it dives (silence) */
+  buzzing: boolean;
 };
+
+const FOE_DOODLEBUG = 6; // FoeKind.Doodlebug
 
 export const snapshot = (s: GameState): JuiceSnapshot => ({
   hp: s.player.hp,
@@ -142,6 +146,8 @@ export const snapshot = (s: GameState): JuiceSnapshot => ({
   bossAlive: !!s.boss && !s.boss.dead,
   bullets: s.bullets.filter((b) => !b.foe).length,
   cardCount: countCardboard(s),
+  // buzz only while a doodlebug is in its hovering phase (fire>0); diving doodlebugs go silent
+  buzzing: s.foes.some((f) => f.kind === FOE_DOODLEBUG && f.fire > 0),
 });
 
 const countCardboard = (s: GameState): number => {
@@ -171,6 +177,7 @@ export const applyJuice = (
   if (prev.bossAlive && !cur.bossAlive) addShake(shake, 22); // boss down
   if (cur.bullets > prev.bullets) sfx.shoot();
   if (cur.cardCount < prev.cardCount) sfx.break();
-  // buzz tells you a boss is on the page even when it drifts off-screen
-  sfx.buzz(cur.bossAlive);
+  // the buzz tell: a hovering doodlebug drones (eyes-up!) and falls silent the instant it dives;
+  // a boss on the page also keeps the buzz so you feel it even when it drifts off-screen.
+  sfx.buzz(cur.buzzing || cur.bossAlive);
 };

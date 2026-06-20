@@ -11,7 +11,7 @@ import { moveCircle, solidAt } from './world';
 const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
   [FoeKind.Scribble, FoeKind.Spiral],
   [FoeKind.Scribble, FoeKind.Spiral, FoeKind.Spitwad, FoeKind.Plane],
-  [FoeKind.Scribble, FoeKind.Spiral, FoeKind.Spitwad, FoeKind.Plane, FoeKind.Pushpin],
+  [FoeKind.Scribble, FoeKind.Spiral, FoeKind.Spitwad, FoeKind.Plane, FoeKind.Pushpin, FoeKind.Doodlebug],
   [
     FoeKind.Scribble,
     FoeKind.Spiral,
@@ -19,6 +19,7 @@ const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
     FoeKind.Plane,
     FoeKind.Pushpin,
     FoeKind.Eraser,
+    FoeKind.Doodlebug,
   ],
 ];
 
@@ -155,6 +156,29 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
       for (const b of s.bullets) {
         if (b.foe) continue;
         if ((b.x - f.x) ** 2 + (b.y - f.y) ** 2 < (s.cell * 1.3) ** 2) b.life = 0;
+      }
+      break;
+    }
+    case FoeKind.Doodlebug: {
+      // the namesake V-1: buzzes while it hovers/circles (f.fire > 0), then the buzz STOPS and it
+      // dives at where you are (f.fire <= 0). The audio buzz tracks this; the dive is a contact hit.
+      f.fire--;
+      if (f.fire > 0) {
+        // hovering: lazy circling drift, locking its dive heading toward the player each tick
+        f.phase += 0.06;
+        const driftX = Math.cos(f.phase) * 1.4;
+        const driftY = Math.sin(f.phase * 1.2) * 1.4;
+        fly(s, f, f.x + driftX, f.y + driftY);
+        f.dir = toPlayer;
+        f.ang = f.phase;
+      } else {
+        // silent dive — fast, straight, ignoring walls (airborne)
+        fly(s, f, f.x + Math.cos(f.dir) * 6.2, f.y + Math.sin(f.dir) * 6.2);
+        f.ang = f.dir;
+        // missed the player and left the arena edge area? re-arm the buzz and circle again
+        if (dist < s.cell || f.x <= s.cell * 1.5 || f.x >= (s.cols - 1.5) * s.cell || f.y <= s.cell * 1.5 || f.y >= (s.rows - 1.5) * s.cell) {
+          f.fire = 110 + rng.range(0, 70);
+        }
       }
       break;
     }

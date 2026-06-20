@@ -9,6 +9,7 @@ import { advanceRoom, restart, takeOffer } from './state';
 import {
   BossKind,
   Cell,
+  FoeKind,
   Phase,
   PenId,
   RoomKind,
@@ -366,10 +367,27 @@ const updateFire = (s: GameState): void => {
   }
 };
 
+/** Foe kinds that hurt the player on contact (dive-bombers), vs. those that only shoot. */
+const CONTACT_FOES = new Set<number>([FoeKind.Plane, FoeKind.Doodlebug]);
+
 const updateFoes = (s: GameState, rng: Rng): void => {
+  const p = s.player;
   for (const f of s.foes) {
     if (f.dead) continue;
-    if (s.player.hp > 0) stepFoe(s, f, rng);
+    if (p.hp > 0) stepFoe(s, f, rng);
+    // dive-bombers deal a contact hit (a plane that rams you should sting)
+    if (
+      p.hp > 0 &&
+      p.inv <= 0 &&
+      CONTACT_FOES.has(f.kind) &&
+      (f.x - p.x) ** 2 + (f.y - p.y) ** 2 < (f.r + p.r) ** 2
+    ) {
+      p.hp--;
+      p.inv = PLAYER.invFrames;
+      for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'ink');
+      // the doodlebug detonates on impact; the plane crumples too
+      f.dead = true;
+    }
   }
   s.foes = s.foes.filter((f) => !f.dead);
 };

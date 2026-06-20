@@ -205,6 +205,37 @@ export const drawFoe = (
       wline(ctx, b, -5, 4 + wob, 1, 4 + wob, 1); // frown
       break;
     }
+    case FoeKind.Doodlebug: {
+      // a little V-1 buzzbomb: fat fuselage + stubby wings + a tail fin. Diving (f.fire<=0) it
+      // tilts forward and shows motion lines; hovering it wobbles with little buzz ticks.
+      const diving = f.fire <= 0;
+      ctx.fillStyle = '#3a3a3a';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 2;
+      wrect(ctx, b, -13, -6, 26, 12, 1.6);
+      ctx.fillStyle = PALETTE.foe;
+      ctx.fillRect(-2, -11, 4, 22); // wings
+      wline(ctx, b, -13, 0, -18, 0, 1.2); // tail
+      wline(ctx, b, -18, -4, -18, 4, 1.2); // fin
+      if (diving) {
+        ctx.strokeStyle = PALETTE.margin;
+        ctx.globalAlpha = 0.7;
+        wline(ctx, b, -20, -3, -26, -3, 1);
+        wline(ctx, b, -20, 3, -26, 3, 1);
+        ctx.globalAlpha = 1;
+      } else {
+        // buzz ticks
+        ctx.strokeStyle = PALETTE.graphite;
+        ctx.globalAlpha = 0.6;
+        wline(ctx, b, 13, -7, 17, -9, 0.8);
+        wline(ctx, b, 13, 7, 17, 9, 0.8);
+        ctx.globalAlpha = 1;
+      }
+      break;
+    }
     case FoeKind.Spitwad:
     case FoeKind.Scribble:
     default: {
@@ -227,7 +258,7 @@ export const drawFoe = (
   ctx.restore();
 
   // a turret line aiming at the player (skip for plane/eraser which don't shoot turrets)
-  if (f.kind !== FoeKind.Plane && f.kind !== FoeKind.Eraser) {
+  if (f.kind !== FoeKind.Plane && f.kind !== FoeKind.Eraser && f.kind !== FoeKind.Doodlebug) {
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 3;
     const a = Math.atan2(aimAtY - f.y, aimAtX - f.x);

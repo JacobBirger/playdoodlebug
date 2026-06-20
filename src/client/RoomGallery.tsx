@@ -39,16 +39,24 @@ const Preview = ({ data }: { data: string }) => {
 
 export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
   const [rooms, setRooms] = useState<CommunityRoom[] | null>(null);
+  const [me, setMe] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
-        setRooms(await trpc.rooms.top.query());
+        const res = await trpc.rooms.top.query();
+        setRooms(res.rooms);
+        setMe(res.me);
       } catch {
         setRooms([]);
       }
     })();
   }, []);
+
+  const remove = (id: string): void => {
+    setRooms((rs) => (rs ? rs.filter((r) => r.id !== id) : rs)); // optimistic
+    void trpc.rooms.delete.mutate({ id });
+  };
 
   // The server is the source of truth for votes (one standing vote per user, survives reopen).
   // We optimistically reflect the returned tally, then reconcile with the server response.
@@ -87,22 +95,30 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
                 <span className="gallery-votes">{r.votes} ▲</span>
                 {r.approved && <span className="gallery-live">in rotation</span>}
                 <div className="gallery-vote">
-                  <button
-                    className={`btn ghost ${r.myVote === 1 ? 'voted' : ''}`}
-                    aria-pressed={r.myVote === 1}
-                    disabled={r.myVote === 1}
-                    onClick={() => vote(r.id, 1)}
-                  >
-                    ▲
-                  </button>
-                  <button
-                    className={`btn ghost ${r.myVote === -1 ? 'voted' : ''}`}
-                    aria-pressed={r.myVote === -1}
-                    disabled={r.myVote === -1}
-                    onClick={() => vote(r.id, -1)}
-                  >
-                    ▼
-                  </button>
+                  {me && r.author === me ? (
+                    <button className="btn ghost danger" onClick={() => remove(r.id)}>
+                      delete
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        className={`btn ghost ${r.myVote === 1 ? 'voted' : ''}`}
+                        aria-pressed={r.myVote === 1}
+                        disabled={r.myVote === 1}
+                        onClick={() => vote(r.id, 1)}
+                      >
+                        ▲
+                      </button>
+                      <button
+                        className={`btn ghost ${r.myVote === -1 ? 'voted' : ''}`}
+                        aria-pressed={r.myVote === -1}
+                        disabled={r.myVote === -1}
+                        onClick={() => vote(r.id, -1)}
+                      >
+                        ▼
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

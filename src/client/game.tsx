@@ -26,6 +26,10 @@ export const App = () => {
   const [muted, setMuted] = useState(false);
   // when set, the canvas runs a single-room sandbox testing this authored room (editor preview)
   const [testRoomData, setTestRoomData] = useState<string | null>(null);
+  // the room being authored (lifted here so it survives editor -> test -> editor), and the exact
+  // serialized room the player has already playtested (submit is gated on having tested THIS room)
+  const [roomData, setRoomData] = useState<string>('');
+  const [testedData, setTestedData] = useState<string | null>(null);
 
   // (re)boot the game whenever the mode flips between daily play and a room test
   useEffect(() => {
@@ -114,6 +118,8 @@ export const App = () => {
     setEditing(false);
     setResult(null);
     setBoard(null);
+    setRoomData(data);
+    setTestedData(data); // playtesting this exact room satisfies the submit gate
     setTestRoomData(data);
   };
 
@@ -153,7 +159,15 @@ export const App = () => {
       {result && (
         <RunOverlay result={result} board={board} myRank={myRank} onDismiss={dismiss} />
       )}
-      {editing && <RoomEditor onClose={() => setEditing(false)} onTest={startTest} />}
+      {editing && (
+        <RoomEditor
+          onClose={() => setEditing(false)}
+          onTest={startTest}
+          initialData={roomData}
+          testedData={testedData}
+          onChange={setRoomData}
+        />
+      )}
       {gallery && <RoomGallery onClose={() => setGallery(false)} />}
     </div>
   );

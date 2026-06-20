@@ -98,6 +98,21 @@ const readRoom = async (id: string, voter: string | null): Promise<CommunityRoom
   };
 };
 
+/** Delete a room — author-only. Removes it from the hash, the vote ranking, and the live pool. */
+export const deleteRoom = async (
+  id: string,
+  requester: string
+): Promise<{ ok: boolean; reason?: string }> => {
+  const author = await redis.hGet(roomKey(id), 'author');
+  if (author === undefined) return { ok: false, reason: 'room not found' };
+  if (author !== requester) return { ok: false, reason: 'you can only delete your own rooms' };
+  await redis.del(roomKey(id));
+  await redis.del(votersKey(id));
+  await redis.zRem(VOTES_ZSET, [id]);
+  await redis.zRem(APPROVED_SET, [id]);
+  return { ok: true };
+};
+
 /** The live pool injected into runs: approved rooms, highest-voted first, capped. */
 export const getApprovedPool = async (limit = POOL_CAP): Promise<PoolRoom[]> => {
   const rows = await redis.zRange(APPROVED_SET, 0, limit - 1, { reverse: true, by: 'rank' });
