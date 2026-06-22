@@ -178,12 +178,12 @@ const drawStar = (ctx: CanvasRenderingContext2D, r: number): void => {
   ctx.closePath();
 };
 
-// The emblem decal sits on the REAR-LEFT of the hull (away from the centre turret-base + barrel, which
-// are drawn on top and would otherwise hide it). Hull is -13..13 x, -10..10 y; the turret base is a
-// r=7 disc at centre, so we offset the decal back toward the rear plate.
-const EMBLEM_CX = -5;
+// The emblem decal sits on the REAR plate of the hull, clear of the centre turret base (r=7) + barrel.
+// Hull is -13..13 x, -10..10 y; the rear clear strip is roughly x ∈ [-13, -6]. drawTank now paints the
+// emblem LAST (on top of the base) so even slight overlap can't hide it.
+const EMBLEM_CX = -9;
 const EMBLEM_CY = 0;
-const EMBLEM_SPAN = 13;
+const EMBLEM_SPAN = 9;
 
 /**
  * Render the player's drawn emblem (serialized N×N) as a small decal on the hull's rear plate. Each
@@ -222,8 +222,9 @@ export const drawEmblem = (
     return;
   }
   ctx.save();
-  // offset onto the rear plate so the turret base/barrel (drawn later) don't cover the decal
+  // offset onto the rear plate (clear of the centre gun mount) and scale to fit that narrow strip
   ctx.translate(EMBLEM_CX, EMBLEM_CY);
+  ctx.scale(0.78, 0.78);
   ctx.globalAlpha = 0.9;
   switch (id) {
     case 'emblem_star': {

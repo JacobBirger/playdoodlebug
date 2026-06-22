@@ -109,7 +109,7 @@ export const drawTank = (
 
   // 1) base COAT — fills the hull body
   drawCoat(ctx, b, loadout);
-  // 2) EMBLEM decal — sits on the coat (preset glyph or the player's drawn emblem)
+  // 2) EMBLEM decal — on the rear plate (clear of the centre gun mount), under the stat-mods (locked order)
   drawEmblem(ctx, b, loadout, emblemData);
   // 3) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of cosmetics so they
   //    can never be confused with a bought look (they keep their own look/feedback).
