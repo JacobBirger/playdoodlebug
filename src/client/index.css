@@ -100,6 +100,21 @@ body,
   font-family: 'Gloria Hallelujah', cursive;
   color: var(--margin);
 }
+.overlay-ink {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+.overlay-ink-earned {
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 18px;
+  color: var(--ink);
+}
+.overlay-ink-balance {
+  font-size: 13px;
+  color: var(--graphite);
+}
 .overlay-board-head {
   font-size: 13px;
   color: var(--graphite);

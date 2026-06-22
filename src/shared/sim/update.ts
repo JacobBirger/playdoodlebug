@@ -32,6 +32,7 @@ import {
   MARGIN_HALF_WIDTH,
   MARGIN_SURFACE,
   WORM,
+  INK,
   playerSpeed,
   firedCooldown,
   clipSize,
@@ -74,6 +75,31 @@ const splat = (s: GameState, rng: Rng, x: number, y: number, col: string, n: num
   }
 };
 
+/**
+ * Spill `n` ink-blot currency drops at (x,y) with a brief outward scatter (a geyser for bosses). The
+ * drops then magnet/sweep to the player in updateInkDrops. Deterministic via the passed rng so a
+ * server replay produces identical pickups.
+ */
+const dropInk = (s: GameState, rng: Rng, x: number, y: number, n: number): void => {
+  for (let i = 0; i < n; i++) {
+    const a = rng.range(0, Math.PI * 2);
+    const sp = INK.scatterMin + rng.next() * (INK.scatterMax - INK.scatterMin);
+    s.inkDrops.push({
+      x,
+      y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      scatter: INK.scatterFrames,
+      sweep: false,
+    });
+  }
+};
+
+/** Tally a kill on the floor it happened on (drives ink earning; recomputed on server replay). */
+const tallyFoeKill = (s: GameState): void => {
+  s.killsByFloor[s.floor] = (s.killsByFloor[s.floor] ?? 0) + 1;
+};
+
 /** Ignite a cardboard cell (start its burn timer); the renderer paints Cell.Fire. */
 const ignite = (s: GameState, cx: number, cy: number): void => {
   if (cellAt(s, cx, cy) !== Cell.Cardboard) return;
@@ -92,6 +118,8 @@ const killFoe = (
   f.dead = true;
   if (flashy) s.style.flashyKills++;
   splat(s, rng, f.x, f.y, 'foe', 16);
+  tallyFoeKill(s); // count toward ink earning (× floor value)
+  dropInk(s, rng, f.x, f.y, INK.dropsPerFoe); // spill the currency at the death point
 };
 
 /**
@@ -674,6 +702,53 @@ const updateParticles = (s: GameState): void => {
 const roomCleared = (s: GameState): boolean =>
   s.foes.length === 0 && (!s.boss || s.boss.dead);
 
+/**
+ * Advance ink-blot drops: a brief scatter (drag-settled), then a magnet pulls nearby drops to the
+ * player; once the room is clear EVERY remaining drop sweeps in. Absorbing a drop bumps the live
+ * run tally (presentation only — the banked total is recomputed server-side). Pure & deterministic.
+ */
+const updateInkDrops = (s: GameState): void => {
+  if (s.inkDrops.length === 0) return;
+  const p = s.player;
+  const swept = roomCleared(s); // on clear, vacuum the lot in one satisfying pull
+  for (const d of s.inkDrops) {
+    const dx = p.x - d.x;
+    const dy = p.y - d.y;
+    const dist = Math.hypot(dx, dy) || 1;
+
+    if (d.scatter > 0 && !swept) {
+      // still scattering out from the death point — coast and settle
+      d.scatter--;
+      d.x += d.vx;
+      d.y += d.vy;
+      d.vx *= INK.scatterDrag;
+      d.vy *= INK.scatterDrag;
+      continue;
+    }
+
+    if (swept) d.sweep = true;
+    if (d.sweep) {
+      // home straight to the player at a fixed sweep speed
+      d.x += (dx / dist) * INK.sweepSpeed;
+      d.y += (dy / dist) * INK.sweepSpeed;
+    } else if (dist <= INK.magnetRadius) {
+      // within the vacuum: accelerate toward the player, clamped
+      d.vx = Math.max(-INK.pullMax, Math.min(INK.pullMax, d.vx + (dx / dist) * INK.pullAccel));
+      d.vy = Math.max(-INK.pullMax, Math.min(INK.pullMax, d.vy + (dy / dist) * INK.pullAccel));
+      d.x += d.vx;
+      d.y += d.vy;
+    }
+    // outside the magnet and not swept: the drop just sits (settled) until clear or you approach
+  }
+  // absorb any drop that reached the player; bump the live tally
+  const remaining: typeof s.inkDrops = [];
+  for (const d of s.inkDrops) {
+    if (Math.hypot(p.x - d.x, p.y - d.y) <= INK.absorbDist) s.inkCollected++;
+    else remaining.push(d);
+  }
+  s.inkDrops = remaining;
+};
+
 /** Place the exit tear once the room is clear, then advance when the player reaches it. */
 const updateExit = (game: Game): void => {
   const s = game.state;
@@ -780,6 +855,10 @@ export const update = (game: Game, input: Input): void => {
     else shoot(s, game.rng);
   }
 
+  // watch for the boss dying THIS tick (it can fall to a bullet, flame, or ink pool) so we can spill
+  // its ink geyser + tally the kill exactly once, wherever the killing blow came from.
+  const bossAliveBefore = !!s.boss && !s.boss.dead;
+
   updatePlayerBullets(s, game.rng);
   updateFlames(s, game.rng);
   updateFire(s);
@@ -787,6 +866,14 @@ export const update = (game: Game, input: Input): void => {
   if (s.boss && !s.boss.dead && s.player.hp > 0) stepBoss(s, game.rng);
   updateFoeBullets(s, game.rng);
   updateInkPools(s, game.rng);
+
+  if (bossAliveBefore && s.boss && s.boss.dead) {
+    // boss just died: a 10-drop ink geyser at its core + a boss kill tallied for this floor
+    s.bossKillsByFloor[s.floor] = (s.bossKillsByFloor[s.floor] ?? 0) + 1;
+    dropInk(s, game.rng, s.boss.x, s.boss.y, INK.dropsPerBoss);
+  }
+
+  updateInkDrops(s);
   updateParticles(s);
 
   if (s.player.hp <= 0) {

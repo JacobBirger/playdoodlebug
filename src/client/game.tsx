@@ -22,6 +22,8 @@ export const App = () => {
   const [result, setResult] = useState<RunScore | null>(null);
   const [board, setBoard] = useState<LeaderboardView | null>(null);
   const [myRank, setMyRank] = useState<number | null>(null);
+  // ink banked for the just-finished run (earned this run + new wallet balance), server-authoritative
+  const [inkEarned, setInkEarned] = useState<{ earned: number; balance: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -55,9 +57,23 @@ export const App = () => {
 
     if (mode === null) return; // mode menu showing — don't boot a game yet
     const infinite = mode === Mode.Infinite;
+    // the community pool the run was played against — needed verbatim for the server's ink re-sim
+    let playedPool: { author: string; data: string }[] = [];
 
-    const onRunEnd = (score: RunScore): void => {
+    const onRunEnd = (score: RunScore, replay: string): void => {
       setResult(score);
+      // Bank ink for EVERY run (Daily and Infinite), win or death — server re-sims to compute it.
+      void (async () => {
+        try {
+          const banked = await trpc.ink.bank.mutate({
+            replay,
+            pool: infinite ? [] : playedPool,
+          });
+          if (banked.ok) setInkEarned({ earned: banked.earned, balance: banked.balance });
+        } catch {
+          /* offline / not in a post — ink simply isn't banked this run */
+        }
+      })();
       // Infinite Notebook is a personal endless run — no daily leaderboard submission.
       if (infinite) return;
       void (async () => {
@@ -85,6 +101,7 @@ export const App = () => {
         const daily = await trpc.daily.get.query();
         seed = daily.seed;
         pool = daily.pool;
+        playedPool = daily.pool; // capture for the ink re-sim (must match what the run played)
       } catch {
         /* fall back to the local seed inside boot */
       }
@@ -98,6 +115,7 @@ export const App = () => {
           setResult(null);
           setBoard(null);
           setMyRank(null);
+          setInkEarned(null);
         },
       });
       handle.setMuted(muted);
@@ -181,6 +199,7 @@ export const App = () => {
           result={result}
           board={board}
           myRank={myRank}
+          inkEarned={inkEarned}
           infinite={mode === Mode.Infinite}
           onDismiss={dismiss}
           onMenu={() => {
@@ -228,10 +247,21 @@ const ModeMenu = ({ onPick }: { onPick: (m: ModeId) => void }) => (
   </div>
 );
 
+const InkLine = ({ ink }: { ink: { earned: number; balance: number } | null }) => {
+  if (!ink) return null;
+  return (
+    <div className="overlay-ink">
+      <span className="overlay-ink-earned">+{ink.earned} ink</span>
+      <span className="overlay-ink-balance">inkwell: {ink.balance}</span>
+    </div>
+  );
+};
+
 const RunOverlay = ({
   result,
   board,
   myRank,
+  inkEarned,
   infinite,
   onDismiss,
   onMenu,
@@ -239,6 +269,7 @@ const RunOverlay = ({
   result: RunScore;
   board: LeaderboardView | null;
   myRank: number | null;
+  inkEarned: { earned: number; balance: number } | null;
   infinite: boolean;
   onDismiss: () => void;
   onMenu: () => void;
@@ -255,6 +286,7 @@ const RunOverlay = ({
             <span>{result.seconds}s</span>
             <span>style {result.style}</span>
           </div>
+          <InkLine ink={inkEarned} />
           <button className="overlay-again" onClick={onDismiss}>
             press R in the game to dive again
           </button>
@@ -276,6 +308,7 @@ const RunOverlay = ({
           <span>style {result.style}</span>
           {myRank !== null && <span className="overlay-rank">rank #{myRank}</span>}
         </div>
+        <InkLine ink={inkEarned} />
 
         {board && board.top.length > 0 && (
           <div className="overlay-board">

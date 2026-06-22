@@ -7,7 +7,9 @@ import { getLeaderboard, submitScore } from './core/leaderboard';
 import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { getRecentTanks, recordTank } from './core/gallery';
+import { bankRun, getWallet } from './core/ink';
 import { dateKey, seedForDate } from '../shared/daily';
+import { MAX_REPLAY_FRAMES } from '../shared/sim/replay';
 import { z } from 'zod';
 
 /**
@@ -151,6 +153,35 @@ export const appRouter = t.router({
     tanks: publicProcedure.query(async () => {
       return await getRecentTanks();
     }),
+  }),
+
+  /**
+   * INK AMMO — the cosmetic currency. `bank` is server-authoritative: it re-simulates the submitted
+   * run (seed + input replay) and recomputes the ink from the replayed kill counts × style. The client
+   * never sends an ink amount. `wallet` reads the balance.
+   */
+  ink: t.router({
+    wallet: publicProcedure.query(async () => {
+      const username = await reddit.getCurrentUsername();
+      if (!username) return { balance: 0 };
+      return { balance: await getWallet(username) };
+    }),
+    bank: publicProcedure
+      .input(
+        z.object({
+          // an RLE replay is far shorter than the raw frame count; cap generously to bound work.
+          replay: z.string().max(MAX_REPLAY_FRAMES * 24),
+          pool: z
+            .array(z.object({ author: z.string().max(64), data: z.string().max(400) }))
+            .max(64)
+            .default([]),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'sign in to bank ink' };
+        return await bankRun(username, input.replay, input.pool);
+      }),
   }),
 });
 

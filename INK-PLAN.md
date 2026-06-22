@@ -155,6 +155,30 @@ base coat (fill)  →  emblem decal  →  FUNCTIONAL STAT MODS (drawStatDoodles,
 
 ---
 
+## Phase 1 — DONE (earning loop, end to end) ✅
+Shipped, gate green (type-check / eslint / 132 tests / build):
+- **Sim:** `GameState.killsByFloor` + `bossKillsByFloor` (tallied in the shared `killFoe` path + the
+  boss-death transition watcher in `update`), `inkDrops` entities + `inkCollected` tally. `dropInk`
+  spills 1 drop per grunt / a 10-drop geyser per boss; `updateInkDrops` does magnet → room-clear sweep
+  → absorb. All deterministic (rng-threaded), reset on room change / restart.
+- **Pure formula:** `shared/sim/ink.ts` `computeRunInk` (+ `runInkFromState`) — `(Σ enemy_value +
+  Σ boss_value) × styleMultiplier`, floored. `ink.test.ts` (8) covers floor scaling, death-pays-floors,
+  no-rational-grind, style mult range.
+- **Replay/anti-cheat:** `shared/sim/replay.ts` encode/decode (RLE button-mask + integer aim);
+  `input.sample()` quantises aim so the stream is byte-reproducible. `replay.test.ts` (5) proves
+  decoded inputs reproduce **byte-identical** sim state + identical ink (the re-sim guarantee).
+- **Client:** `boot.ts` captures the per-run input stream, invalidates it on mid-run resize, and hands
+  `onRunEnd(score, replay)`. `game.tsx` calls `trpc.ink.bank` (Daily + Infinite, win + death) with the
+  replay + played pool; shows `+N ink / inkwell: balance`. Diegetic inkwell HUD + boil-drawn drops.
+- **Server:** `server/core/ink.ts` `bankRun` re-simulates the run (`createGame`+`update×N`, Daily with
+  the played pool), recomputes ink from the replayed state, banks via `incrBy`; `hSetNX` idempotency so
+  one run banks once. `ink.bank`/`ink.wallet` tRPC procedures. **The client never sends an ink amount.**
+- **Done-criteria met:** death banks floors reached (test); a hacked client total is impossible to send
+  (server recomputes; only the replay is trusted, and it must reproduce the kills).
+- ⚠️ **Live-only verification still owed** (needs the test subreddit / `npm run dev`): wallet persists
+  across sessions; the real Redis path; the re-sim runs within Devvit's server time budget for a long
+  run. These can't be exercised in a local build.
+
 ## 7. Decisions log (owner-answered 2026-06-22)
 - **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
   (see §8): the run's **input stream must be captured client-side and transmitted**, because the server
@@ -191,7 +215,22 @@ Re-simulation needs deterministic inputs. Plan:
   log must include any such dimension changes, or banking must key off a fixed sim size.** Flagged for
   Phase 1 design.
 
-## 9. Repo note
-This working copy is **not a git repository** (`git` reports false; no `.git`). The phase commits
-(`ink-0 plan` … `ink-6 surfacing`) can't run until it's initialized. Will offer to `git init` before
-Phase 1, or proceed without commits if you prefer.
+## 8b. Phase-1 determinism findings (resolved during build)
+- **Aim quantisation:** `input.sample()` rounds `aimX/aimY` to integers so the recorded stream is exactly
+  what the sim consumed. Aim only feeds `atan2` (turret angle) — imperceptible.
+- **Mid-run resize:** `refitRoom` re-lays the room non-deterministically vs a fresh build at the new size.
+  A resize after inputs start **invalidates** the run's replay (`replayValid=false`) → that run doesn't
+  bank ink (it still plays). Rare on desktop.
+- **Daily community-room pool:** room injection consumes the run rng. The pool can change between play
+  and submit, so the server can't reconstruct it. **Resolution:** client sends the pool snapshot it
+  played with in the bank payload; server replays with that exact pool and cross-checks each entry
+  against approved rooms in Redis. A doctored pool can't manufacture kills (inputs must still clear the
+  rooms). Infinite injects no pool.
+- **Replay encoding:** `shared/sim/replay.ts` — RLE over button-mask + integer aim; header
+  `version;seed;mode;cols;rows;cell;frames`; `MAX_REPLAY_FRAMES` caps server work.
+
+## 9. Repo note (resolved)
+Canonical git repo is **`playdoodlebug/`** (has its own `.git` + history). Docs (`NOTES.md`, design,
+`PLAN.md`) live one level up, untracked, by the owner's existing convention. `INK-PLAN.md` is copied
+INTO the repo so it's versioned with the feature. Baseline of the prior uncommitted working tree was
+committed first (owner-approved), then `ink-0 plan`; phases commit on top.

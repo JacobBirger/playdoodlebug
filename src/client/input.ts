@@ -165,8 +165,10 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
         restart: restartLatched,
         reload: reloadLatched,
         pick: pickLatched,
-        aimX,
-        aimY,
+        // aim is quantised to whole pixels so the recorded input stream is byte-reproducible on the
+        // server replay (ink anti-cheat). Aim only feeds atan2 — pixel precision is imperceptible.
+        aimX: Math.round(aimX),
+        aimY: Math.round(aimY),
       };
       swapLatched = false;
       restartLatched = false;

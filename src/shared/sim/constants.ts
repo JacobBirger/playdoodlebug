@@ -283,6 +283,36 @@ export const WORM = {
   trailLen: 200,
 } as const;
 
+/**
+ * INK AMMO — the currency. Enemies drop ink-blot droplets on death (Enter-the-Gungeon feel); a small
+ * magnet vacuums nearby drops while you fight, and a room clear sweeps the rest to you. These numbers
+ * shape the PICKUP FEEL only — the banked ink total is recomputed server-side from kill counts × style
+ * (see ink.ts / computeRunInk), never from how many drops the client animates absorbing.
+ */
+export const INK = {
+  /** droplets a normal enemy spills on death */
+  dropsPerFoe: 1,
+  /** droplets a boss spills — a splattering geyser */
+  dropsPerBoss: 10,
+  /** frames a fresh drop scatters before the magnet may grab it (lets a geyser splatter first) */
+  scatterFrames: 14,
+  /** initial scatter speed range (px/frame) */
+  scatterMin: 1.2,
+  scatterMax: 4.5,
+  /** the player's vacuum radius (px) — drops inside this are pulled in while fighting */
+  magnetRadius: 70,
+  /** pull acceleration toward the player while magneted (px/frame²) */
+  pullAccel: 0.6,
+  /** max pull speed while magneted (px/frame) */
+  pullMax: 9,
+  /** on room clear every remaining drop sweeps in at this speed (px/frame), ignoring range */
+  sweepSpeed: 11,
+  /** absorb when within this distance of the player (px) */
+  absorbDist: 10,
+  /** drag applied to a scattering drop each frame so it settles before the magnet takes over */
+  scatterDrag: 0.86,
+} as const;
+
 /** Frames the "new page" transition card lingers when entering a floor (~2.3s at 60Hz). */
 export const FLOOR_INTRO_FRAMES = 140;
 

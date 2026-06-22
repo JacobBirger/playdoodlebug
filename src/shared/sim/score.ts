@@ -28,7 +28,8 @@ export type RunScore = {
 
 const DEPTH_BAND = 1_000_000; // each cleared room outranks any time/style within a shallower run
 const TIME_BUDGET = 200_000; // points available to fast runs, decaying with time
-const STYLE_CAP = 50_000; // ceiling on the style contribution
+/** ceiling on the style contribution — also the denominator the ink multiplier normalises against. */
+export const STYLE_CAP = 50_000;
 
 /** Count set bits — how many distinct pens were fired. */
 const penVariety = (mask: number): number => {

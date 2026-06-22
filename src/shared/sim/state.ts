@@ -111,6 +111,7 @@ export const loadCurrentRoom = (game: Game): void => {
   s.flames = [];
   s.inkPools = [];
   s.parts = [];
+  s.inkDrops = []; // run totals (inkCollected/killsByFloor) persist; in-flight drops don't cross rooms
   s.laser = null;
   s.offers = [];
   s.pendingPen = null;
@@ -215,6 +216,10 @@ export const createGame = (
     flames: [],
     inkPools: [],
     parts: [],
+    inkDrops: [],
+    inkCollected: 0,
+    killsByFloor: [],
+    bossKillsByFloor: [],
     exit: null,
     authoredTear: null,
     offers: [],
@@ -318,6 +323,11 @@ export const restart = (game: Game): void => {
   s.floorIntro = FLOOR_INTRO_FRAMES;
   s.style = emptyStyle();
   s.tick = 0;
+  // a fresh run earns ink from scratch — clear the tallies and any in-flight drops
+  s.inkDrops = [];
+  s.inkCollected = 0;
+  s.killsByFloor = [];
+  s.bossKillsByFloor = [];
   // INFINITE: drop the appended sections and regenerate section 0, so a restart is a clean run.
   if (s.mode === Mode.Infinite) {
     s.dungeon = { seed: s.seed, floors: [buildInfiniteSection((s.seed ^ 0x9e3779b1) >>> 0, 0)] };

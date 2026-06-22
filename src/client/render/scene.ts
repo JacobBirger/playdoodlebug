@@ -157,6 +157,18 @@ export const renderScene = (
   }
   ctx.globalAlpha = 1;
 
+  // ink-blot currency drops — little hand-drawn blots that magnet to the player (drawn under it)
+  for (const d of s.inkDrops) {
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    // a tiny boil outline so it reads as drawn, not a sprite
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1;
+    wcircle(ctx, b, d.x, d.y, 3.6, 0.8);
+  }
+
   // player (blink during i-frames)
   if (s.player.hp > 0) {
     const blink = s.player.inv > 0 && (b.frame >> 2) & 1;

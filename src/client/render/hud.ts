@@ -7,7 +7,7 @@ import { PALETTE } from '../../shared/palette';
 import { PENS } from '../../shared/sim/constants';
 import { PenId, Stat, RoomKind, Mode, type GameState, type Offer } from '../../shared/sim/types';
 import type { Boil } from './doodle';
-import { wline } from './doodle';
+import { wline, wrect } from './doodle';
 
 const FLOOR_NAMES = ['The Margins', 'Detention', 'The Box Fort', 'The Last Page'];
 const FLOOR_SUBTITLES = [
@@ -121,6 +121,44 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
     ctx.fillText('foes left: ' + s.foes.length, w - 12, 60);
   }
   ctx.textAlign = 'left';
+
+  drawInkwell(ctx, b, s, w);
+};
+
+/**
+ * Diegetic ink counter: a fountain-pen reservoir / inkwell that visibly fills as you absorb the run's
+ * ink drops. The fill is the LIVE running kill-tally (`inkCollected`); the style multiplier is applied
+ * at the results screen, so this is the honest "ink in the well so far", not the banked total.
+ */
+const INKWELL_FULL = 40; // drops that visually fill the well; it tops out and just shows the count
+const drawInkwell = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState, w: number): void => {
+  const bw = 26;
+  const bh = 30;
+  const x = w - 12 - bw; // top-right, under the page/room readout
+  const y = 74;
+  // the well (a little ink bottle)
+  ctx.save();
+  ctx.fillStyle = PALETTE.paper;
+  ctx.fillRect(x, y, bw, bh);
+  // ink level
+  const frac = Math.max(0, Math.min(1, s.inkCollected / INKWELL_FULL));
+  const fillH = Math.round((bh - 4) * frac);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.fillRect(x + 2, y + bh - 2 - fillH, bw - 4, fillH);
+  // bottle outline + neck (hand-drawn)
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2;
+  wrect(ctx, b, x, y, bw, bh, 1.4);
+  ctx.fillStyle = PALETTE.paper;
+  ctx.fillRect(x + bw / 2 - 4, y - 5, 8, 6); // neck
+  wrect(ctx, b, x + bw / 2 - 4, y - 5, 8, 6, 1);
+  // count
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '13px "Patrick Hand"';
+  ctx.textAlign = 'right';
+  ctx.fillText(String(s.inkCollected), x - 6, y + bh / 2 + 4);
+  ctx.textAlign = 'left';
+  ctx.restore();
 };
 
 /**

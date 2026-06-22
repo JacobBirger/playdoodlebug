@@ -10,8 +10,9 @@ import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
 import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
-import { Phase, Mode, type ModeId } from '../shared/sim/types';
+import { Phase, Mode, type Input, type ModeId } from '../shared/sim/types';
 import { computeScore, type RunScore } from '../shared/sim/score';
+import { encodeReplay, REPLAY_VERSION } from '../shared/sim/replay';
 import { Sfx, makeShake, tickShake, applyJuice, snapshot, type JuiceSnapshot } from './juice';
 import { attachInput, type InputController } from './input';
 
@@ -47,8 +48,9 @@ export type BootOptions = {
   pool?: PoolRoom[];
   /** when set, run a single-room sandbox testing this serialized authored room (editor preview) */
   testRoom?: string | undefined;
-  /** called once when a run ends (death or win) with the finished score */
-  onRunEnd?: (score: RunScore) => void;
+  /** called once when a run ends (death or win) with the finished score + the encoded input replay
+   * (seed + every Input the sim consumed) so the server can re-simulate the run to bank ink. */
+  onRunEnd?: (score: RunScore, replay: string) => void;
   /** called when a fresh run begins after a restart (dismiss the results overlay) */
   onRunStart?: () => void;
 };
@@ -69,6 +71,18 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     : createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? [], opts.mode ?? Mode.Daily);
   let runEnded = false; // fire onRunEnd exactly once per run
 
+  // ── ink replay capture: every Input the sim consumes this run, for the server's re-sim bank ──
+  let replayInputs: Input[] = [];
+  // dims the run started at; the server replays at these, so a mid-run resize (refitRoom changes
+  // cols/rows and re-lays the room non-deterministically vs a fresh build) INVALIDATES the replay.
+  let replayDims = { cols: dims.cols, rows: dims.rows, cell: dims.cell };
+  let replayValid = true;
+  const resetReplay = (): void => {
+    replayInputs = [];
+    replayDims = { cols: dims.cols, rows: dims.rows, cell: dims.cell };
+    replayValid = true;
+  };
+
   const applySize = (): void => {
     const next = computeDims(window.innerWidth, window.innerHeight);
     canvas.width = next.w;
@@ -78,6 +92,10 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
       game.state.cols = next.cols;
       game.state.rows = next.rows;
       refitRoom(game);
+      // a mid-run resize re-lays the room — the server can't reproduce it from seed+inputs alone, so
+      // this run's ink can't be safely re-simulated. Mark the replay invalid (the run still plays; it
+      // just won't bank ink). Rare on desktop; mobile orientation flips are the main trigger.
+      if (replayInputs.length > 0) replayValid = false;
     }
     dims = next;
   };
@@ -107,7 +125,12 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     if (input.started()) {
       acc += now - lastSim;
       while (acc >= SIM_DT && steps < MAX_STEPS) {
-        update(game, input.sample());
+        const sampled = input.sample();
+        // capture only while a run is live (not after death/win) so the stream maps 1:1 to sim ticks
+        if (game.state.phase === Phase.Playing || game.state.phase === Phase.Barracks) {
+          replayInputs.push(sampled);
+        }
+        update(game, sampled);
         acc -= SIM_DT;
         steps++;
       }
@@ -130,9 +153,25 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     if (!runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
       runEnded = true;
       sfx.buzz(false);
-      opts.onRunEnd?.(computeScore(game.state, phase === Phase.Won));
+      // hand the server a replay it can re-simulate to bank ink; empty string if invalidated (resize)
+      const replay = replayValid
+        ? encodeReplay(
+            {
+              version: REPLAY_VERSION,
+              seed: game.state.seed,
+              mode: game.state.mode,
+              cols: replayDims.cols,
+              rows: replayDims.rows,
+              cell: replayDims.cell,
+              frames: replayInputs.length,
+            },
+            replayInputs
+          )
+        : '';
+      opts.onRunEnd?.(computeScore(game.state, phase === Phase.Won), replay);
     } else if (runEnded && phase === Phase.Playing) {
       runEnded = false; // a restart began a fresh run
+      resetReplay();
       opts.onRunStart?.();
     }
 

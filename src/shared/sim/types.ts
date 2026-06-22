@@ -250,6 +250,26 @@ export type Particle = {
   col: string;
 };
 
+/**
+ * An ink-blot droplet dropped by a dying enemy/boss — the currency pickup (Enter-the-Gungeon feel).
+ * Deterministic motion (lives in the sim, replayed on the server): a brief scatter, then it's drawn
+ * toward the player by the magnet, and absorbed on contact (incrementing the run's live tally). On
+ * room clear, every remaining drop is flagged `sweep` so it homes to the player in one pull.
+ *
+ * NOTE: `inkDrops`/`inkCollected` are presentation-grade running tallies. The BANKED ink total is
+ * always recomputed server-side from the replayed kill counts × style — never from these fields.
+ */
+export type InkDrop = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** scatter frames remaining before the magnet can grab it (so a fresh geyser splatters first) */
+  scatter: number;
+  /** once true (room clear), the drop ignores range and homes straight to the player */
+  sweep: boolean;
+};
+
 export type Exit = { x: number; y: number; r: number } | null;
 
 /** What a room is for. Enemy rooms gate on a clear; Barracks/Boss/Item have their own gates. */
@@ -376,6 +396,15 @@ export type GameState = {
   flames: Flame[];
   inkPools: InkPool[];
   parts: Particle[];
+  /** ink-blot currency drops in flight (spawn on kills, magneted/swept to the player). */
+  inkDrops: InkDrop[];
+  /** live running ink tally = drops absorbed so far this run (presentation; NOT the banked total). */
+  inkCollected: number;
+  /** enemies killed this run, indexed by the floor they died on. Drives ink earning (× floor value).
+   * Deterministic (sim-derived) so the server recomputes it by replaying the run. */
+  killsByFloor: number[];
+  /** bosses killed this run, indexed by floor — boss kills are worth far more ink than grunts. */
+  bossKillsByFloor: number[];
   /** the LASER POINTER beam this frame (player → endpoint at the first wall), or null when not firing */
   laser: { x1: number; y1: number; x2: number; y2: number } | null;
   exit: Exit;

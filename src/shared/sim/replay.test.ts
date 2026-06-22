@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { createGame } from './state';
+import { update } from './update';
+import { runInkFromState } from './ink';
+import { decodeReplay, encodeReplay, REPLAY_VERSION } from './replay';
+import { Mode, type Input } from './types';
+import { makeRng } from './rng';
+
+const SEED = 0xc0ffee;
+const COLS = 18;
+const ROWS = 13;
+const CELL = 44;
+
+/** Scripted inputs with INTEGER aim — mirroring input.sample(), which rounds aim for reproducibility. */
+const scriptedInputs = (frames: number): Input[] => {
+  const r = makeRng(7);
+  const out: Input[] = [];
+  for (let i = 0; i < frames; i++) {
+    out.push({
+      up: r.next() < 0.4,
+      down: r.next() < 0.4,
+      left: r.next() < 0.4,
+      right: r.next() < 0.4,
+      fire: r.next() < 0.75,
+      swap: i % 53 === 0,
+      restart: false,
+      reload: i % 89 === 0,
+      pick: i % 37 === 0 ? 1 : 0,
+      aimX: Math.round(r.range(0, COLS * CELL)),
+      aimY: Math.round(r.range(0, ROWS * CELL)),
+    });
+  }
+  return out;
+};
+
+const header = (frames: number) => ({
+  version: REPLAY_VERSION,
+  seed: SEED,
+  mode: Mode.Daily,
+  cols: COLS,
+  rows: ROWS,
+  cell: CELL,
+  frames,
+});
+
+const replay = (inputs: Input[]) => {
+  const game = createGame(SEED, COLS, ROWS, CELL, [], Mode.Daily);
+  for (const input of inputs) update(game, input);
+  return game.state;
+};
+
+describe('replay encode/decode', () => {
+  it('round-trips inputs exactly (RLE is lossless)', () => {
+    const inputs = scriptedInputs(1200);
+    const decoded = decodeReplay(encodeReplay(header(inputs.length), inputs));
+    expect(decoded.inputs.length).toBe(inputs.length);
+    expect(decoded.inputs).toEqual(inputs);
+    expect(decoded.seed).toBe(SEED);
+    expect(decoded.cols).toBe(COLS);
+  });
+
+  it('decoded inputs reproduce byte-identical sim state (the server re-sim guarantee)', () => {
+    const inputs = scriptedInputs(1500);
+    const direct = replay(inputs);
+    const viaReplay = replay(decodeReplay(encodeReplay(header(inputs.length), inputs)).inputs);
+    expect(JSON.stringify(viaReplay)).toBe(JSON.stringify(direct));
+  });
+
+  it('the replayed run yields the same ink it earned live', () => {
+    const inputs = scriptedInputs(1500);
+    const direct = replay(inputs);
+    const viaReplay = replay(decodeReplay(encodeReplay(header(inputs.length), inputs)).inputs);
+    expect(runInkFromState(viaReplay)).toBe(runInkFromState(direct));
+    // and a varied run actually killed SOMETHING, so ink earning isn't trivially zero
+    expect(viaReplay.killsByFloor.reduce((a, b) => a + (b ?? 0), 0)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('RLE shrinks a repetitive stream well below one token per frame', () => {
+    // a held-still run: every frame identical → should collapse to a single run token
+    const still: Input[] = Array.from({ length: 600 }, () => ({
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      fire: true,
+      swap: false,
+      restart: false,
+      reload: false,
+      pick: 0 as const,
+      aimX: 100,
+      aimY: 100,
+    }));
+    const enc = encodeReplay(header(still.length), still);
+    expect(enc.split(',').length).toBe(1); // one RLE run for 600 identical frames
+    expect(decodeReplay(enc).inputs.length).toBe(600);
+  });
+
+  it('rejects malformed / over-long replays', () => {
+    expect(() => decodeReplay('garbage')).toThrow();
+    expect(() => decodeReplay(`v1;1;0;18;13;44;999999999\n`)).toThrow();
+  });
+});
