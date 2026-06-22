@@ -33,10 +33,13 @@ export type Cosmetic = {
   id: string;
   slot: CosmeticSlotId;
   name: string;
-  /** ink price; 0 = the free default for its slot (implicitly owned, can't be bought) */
+  /** ink price; 0 = free (implicitly owned, can't be bought) */
   price: number;
   /** one-line shop blurb in the game's voice */
   blurb: string;
+  /** 'default' = the slot's base look (used when nothing is equipped); 'custom' = the player-drawn
+   * emblem (free, but shown with a "draw it" pad instead of a buy button). Absent = a normal buyable. */
+  kind?: 'default' | 'custom';
 };
 
 /**
@@ -46,14 +49,14 @@ export type Cosmetic = {
  */
 export const COSMETICS: readonly Cosmetic[] = [
   // ── Ink (hull line + own-shot tint) ── pens 50–100
-  { id: 'ink_navy', slot: CosmeticSlot.Ink, name: 'Ballpoint Navy', price: 0, blurb: 'the standard-issue line.' },
+  { id: 'ink_navy', slot: CosmeticSlot.Ink, name: 'Ballpoint Navy', price: 0, blurb: 'the standard-issue line.', kind: 'default' },
   { id: 'ink_crimson', slot: CosmeticSlot.Ink, name: 'Red Pen', price: 60, blurb: "the teacher's pen — your shots run red." },
   { id: 'ink_forest', slot: CosmeticSlot.Ink, name: 'Green Felt-Tip', price: 70, blurb: 'army-doodle green, all the way through.' },
   { id: 'ink_scorch', slot: CosmeticSlot.Ink, name: 'Orange Highlighter', price: 90, blurb: 'a hot orange line you can spot a mile off.' },
   { id: 'ink_coal', slot: CosmeticSlot.Ink, name: 'Charcoal', price: 100, blurb: 'pressed-hard near-black graphite.' },
 
   // ── Coat (body fill) ── patterns 200–400 (and one cheap one to start)
-  { id: 'coat_blank', slot: CosmeticSlot.Coat, name: 'Bare Paper', price: 0, blurb: 'clean off the page.' },
+  { id: 'coat_blank', slot: CosmeticSlot.Coat, name: 'Bare Paper', price: 0, blurb: 'clean off the page.', kind: 'default' },
   { id: 'coat_hatch', slot: CosmeticSlot.Coat, name: 'Crosshatch', price: 120, blurb: 'shaded in by a patient hand.' },
   { id: 'coat_homework', slot: CosmeticSlot.Coat, name: 'Math Homework', price: 220, blurb: 'covered in half-done long division.' },
   { id: 'coat_graphcamo', slot: CosmeticSlot.Coat, name: 'Graph-Paper Camo', price: 300, blurb: 'hide in plain sight on the page.' },
@@ -61,21 +64,24 @@ export const COSMETICS: readonly Cosmetic[] = [
   { id: 'coat_coffee', slot: CosmeticSlot.Coat, name: 'Coffee Stain', price: 400, blurb: 'someone set a mug down on you. battle-worn.' },
 
   // ── Hat (headgear, boil-animated) ── hats 150–300, one prestige animated
-  { id: 'hat_none', slot: CosmeticSlot.Hat, name: 'Bare-Headed', price: 0, blurb: 'no frills.' },
+  { id: 'hat_none', slot: CosmeticSlot.Hat, name: 'Bare-Headed', price: 0, blurb: 'no frills.', kind: 'default' },
   { id: 'hat_party', slot: CosmeticSlot.Hat, name: 'Party Cone', price: 150, blurb: 'a doodled party hat. it bobs.' },
   { id: 'hat_boat', slot: CosmeticSlot.Hat, name: 'Paper Boat', price: 200, blurb: 'a folded newspaper boat, gently rocking.' },
   { id: 'hat_googly', slot: CosmeticSlot.Hat, name: 'Googly Eye', price: 260, blurb: 'one big wandering eye. it watches.' },
   { id: 'hat_propeller', slot: CosmeticSlot.Hat, name: 'Propeller Cap', price: 800, blurb: 'a beanie with a spinning propeller. prestige.' },
 
   // ── Emblem (insignia decal) ──
-  { id: 'emblem_none', slot: CosmeticSlot.Emblem, name: 'No Insignia', price: 0, blurb: 'a blank hull.' },
+  { id: 'emblem_none', slot: CosmeticSlot.Emblem, name: 'No Insignia', price: 0, blurb: 'a blank hull.', kind: 'default' },
+  // the player's own drawn emblem (Phase 5). Free — you EARN it by drawing; equipping it shows your
+  // doodle from ink:emblem:{username}. Handled specially in the shop (a "draw it" pad, not a buy).
+  { id: 'emblem_custom', slot: CosmeticSlot.Emblem, name: 'Your Doodle', price: 0, blurb: 'draw your own insignia.', kind: 'custom' },
   { id: 'emblem_star', slot: CosmeticSlot.Emblem, name: 'Gold Star', price: 80, blurb: 'top of the class.' },
   { id: 'emblem_skull', slot: CosmeticSlot.Emblem, name: 'Doodle Skull', price: 180, blurb: 'a scribbled jolly roger.' },
   { id: 'emblem_heart', slot: CosmeticSlot.Emblem, name: 'Margin Heart', price: 120, blurb: 'a little inked heart.' },
   { id: 'emblem_check', slot: CosmeticSlot.Emblem, name: 'Big Red Check', price: 140, blurb: 'marked correct.' },
 
   // ── Defeat (death animation / card) ── one prestige + the chase item
-  { id: 'defeat_crumple', slot: CosmeticSlot.Defeat, name: 'Crumple', price: 0, blurb: 'wadded up and tossed.' },
+  { id: 'defeat_crumple', slot: CosmeticSlot.Defeat, name: 'Crumple', price: 0, blurb: 'wadded up and tossed.', kind: 'default' },
   { id: 'defeat_smudge', slot: CosmeticSlot.Defeat, name: 'Eraser Smudge', price: 100, blurb: 'rubbed out of existence.' },
   { id: 'defeat_ignite', slot: CosmeticSlot.Defeat, name: 'Burn Up', price: 280, blurb: 'go out in a little doodle of flame.' },
   { id: 'defeat_inkblot', slot: CosmeticSlot.Defeat, name: 'Ink Spill', price: 500, blurb: 'dissolve into a spreading blot.' },
@@ -86,10 +92,10 @@ const BY_ID: Record<string, Cosmetic> = Object.fromEntries(COSMETICS.map((c) => 
 
 export const cosmeticById = (id: string): Cosmetic | undefined => BY_ID[id];
 
-/** The free default cosmetic id for a slot — the look used when nothing is equipped/owned there. */
+/** The default cosmetic id for a slot — the base look used when nothing is equipped/owned there. */
 export const defaultForSlot = (slot: CosmeticSlotId): string => {
-  const d = COSMETICS.find((c) => c.slot === slot && c.price === 0);
-  if (!d) throw new Error(`no free default for slot ${slot}`);
+  const d = COSMETICS.find((c) => c.slot === slot && c.kind === 'default');
+  if (!d) throw new Error(`no default for slot ${slot}`);
   return d.id;
 };
 
@@ -100,8 +106,11 @@ export const defaultLoadout = (): Record<CosmeticSlotId, string> => {
   return out;
 };
 
-/** Is this id a free default (implicitly owned, never charged)? */
+/** Is this id free — implicitly owned and never charged (a slot default OR the player's drawn emblem)? */
 export const isFreeDefault = (id: string): boolean => {
   const c = BY_ID[id];
   return !!c && c.price === 0;
 };
+
+/** Is this the player's custom drawn-emblem slot id (shown with a draw pad, not a buy button)? */
+export const isCustomEmblem = (id: string): boolean => BY_ID[id]?.kind === 'custom';

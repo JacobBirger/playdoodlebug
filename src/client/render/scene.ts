@@ -45,6 +45,8 @@ export type SceneFlags = {
   /** the player's equipped cosmetic loadout (presentation-only; never touches the sim). Absent ⇒
    * everything renders with its free defaults. */
   loadout?: Loadout | undefined;
+  /** the player's drawn emblem (serialized N×N), shown when the Emblem slot is the custom one. */
+  emblemData?: string | null | undefined;
   /** frames since the player died (drives the Defeat animation at the death spot), or null if alive.
    * Presentation-only — tracked by the boot loop, not the sim. */
   deathT?: number | null;
@@ -192,7 +194,8 @@ export const renderScene = (
         s.player.tang,
         flags.loadout,
         PLAYER.startHp - s.player.hp,
-        s.player.stats
+        s.player.stats,
+        flags.emblemData
       );
       // magazine clip status floated above the tank (pips while shooting, bar while reloading)
       if (usesMagazine(s.player.gun)) drawTankAmmo(ctx, s.player, s.player.x, s.player.y);

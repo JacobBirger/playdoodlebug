@@ -654,3 +654,41 @@ body,
   font-size: 11px;
   color: var(--graphite);
 }
+
+/* ---- draw-your-own emblem pad ---- */
+.emblem-card {
+  width: min(360px, 94vw);
+}
+.emblem-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.emblem-swatch {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  cursor: pointer;
+  background-size: 8px 8px;
+}
+.emblem-swatch.active {
+  outline: 2px solid var(--margin);
+  outline-offset: 1px;
+}
+.emblem-grid {
+  display: grid;
+  gap: 1px;
+  width: min(280px, 80vw);
+  aspect-ratio: 1 / 1;
+  margin: 0 auto 12px;
+  background: var(--gridStrong, #8fa3c9);
+  border: 2px solid var(--ink);
+  touch-action: none;
+}
+.emblem-cell {
+  border: 0;
+  padding: 0;
+  cursor: crosshair;
+}

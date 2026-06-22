@@ -15,12 +15,13 @@ describe('cosmetic catalog', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('every slot has exactly one free default, and a buyable item', () => {
+  it('every slot has exactly one default, and a buyable item', () => {
     for (const slot of COSMETIC_SLOTS) {
       const inSlot = COSMETICS.filter((c) => c.slot === slot);
-      const free = inSlot.filter((c) => c.price === 0);
-      expect(free.length).toBe(1); // exactly one default per slot
-      expect(inSlot.some((c) => c.price > 0)).toBe(true); // at least one buyable (Phase 2 seed)
+      const defaults = inSlot.filter((c) => c.kind === 'default');
+      expect(defaults.length).toBe(1); // exactly one base/default look per slot
+      expect(defaults[0]!.price).toBe(0); // the default is free
+      expect(inSlot.some((c) => c.price > 0)).toBe(true); // at least one buyable
     }
   });
 

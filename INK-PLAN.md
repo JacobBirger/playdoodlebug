@@ -230,6 +230,26 @@ Gate green (type-check / eslint / 141 tests / build):
 - **Projectile safety held across the bigger catalog:** the green felt-tip colours the hull green but
   its tracer stays a safe non-green; a test sweeps EVERY ink to prove no tracer is enemy-green.
 
+## Phase 5 — DONE (draw-your-own emblem UGC) ✅
+Gate green (type-check / eslint / 146 tests / build):
+- **`shared/emblem.ts`** — an 8×8 low-res grid model (the low-res constraint IS the first moderation
+  gate), compact fixed-length serialization, `isValidEmblemData` (canonical size, valid palette colours,
+  non-empty). `emblem.test.ts` (5) covers round-trip, validation, bad-input clamping.
+- **Catalog**: added `emblem_custom` ("Your Doodle", `kind:'custom'`, free). Split the catalog's free/
+  default semantics: `kind:'default'` marks each slot's base look (exactly one), `kind:'custom'` the
+  drawn emblem — both price 0/implicitly-owned. `defaultForSlot` now keys off `kind`.
+- **Server** (`core/cosmetics.ts`): `ink:emblem:{username}` store. `saveEmblem` (validated), `getEmblem`,
+  and `reportEmblem` (light moderation, mirrors the room report path — clears + unequips a reported
+  emblem). `equipCosmetic` requires a saved emblem before the custom slot can be equipped. `getShop`
+  now returns the drawn emblem. tRPC `ink.saveEmblem` / `ink.reportEmblem`.
+- **Client**: `EmblemPad` in `Shop.tsx` — a tiny cell-paint pad reusing the room-editor idea (colour
+  picker + pointer-drag paint + save). The custom-emblem shop row shows draw/redraw + equip. Previews
+  show the saved emblem.
+- **Render**: `drawCustomEmblem` paints the player's grid as a ~12px hull decal in the Emblem slot,
+  threaded presentation-only (boot → SceneFlags → drawTank); never in the sim.
+- ⚠️ The report UI itself wires in Phase 6 (emblems aren't shown to OTHERS until the leaderboard/gallery
+  surfacing lands); the server report path exists now.
+
 ## 7. Decisions log (owner-answered 2026-06-22)
 - **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
   (see §8): the run's **input stream must be captured client-side and transmitted**, because the server

@@ -11,12 +11,13 @@
  *
  * Hats are idle-animated via the boil clock (reduced-motion already freezes the boil seed upstream).
  */
-import { PALETTE } from '../../shared/palette';
+import { PALETTE, type PaletteKey } from '../../shared/palette';
 import {
   CosmeticSlot,
   defaultForSlot,
   type CosmeticSlotId,
 } from '../../shared/cosmetics';
+import { EMBLEM_SIZE, deserializeEmblem, emblemCellColorKey } from '../../shared/emblem';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
 
@@ -177,10 +178,42 @@ const drawStar = (ctx: CanvasRenderingContext2D, r: number): void => {
   ctx.closePath();
 };
 
-/** Draw the emblem decal on the hull (hull-local space). Drawn AFTER the coat, BEFORE the stat-mods. */
-export const drawEmblem = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
+/**
+ * Render the player's drawn emblem (serialized N×N) as a small decal centred on the hull. Each painted
+ * cell is a little palette-coloured square; empty cells are skipped. Drawn ~12px across so it reads at
+ * tank scale without overpowering the stat-mods that sit above it.
+ */
+const drawCustomEmblem = (ctx: CanvasRenderingContext2D, data: string): void => {
+  const e = deserializeEmblem(data);
+  const span = 12; // decal width on the hull
+  const cell = span / EMBLEM_SIZE;
+  const o = -span / 2;
+  for (let y = 0; y < EMBLEM_SIZE; y++) {
+    for (let x = 0; x < EMBLEM_SIZE; x++) {
+      const key = emblemCellColorKey(e.cells[y]![x]!);
+      if (!key) continue;
+      ctx.fillStyle = PALETTE[key as PaletteKey] ?? PALETTE.ink;
+      ctx.fillRect(o + x * cell, o + y * cell, cell + 0.4, cell + 0.4);
+    }
+  }
+};
+
+/**
+ * Draw the emblem decal on the hull (hull-local space). Drawn AFTER the coat, BEFORE the stat-mods.
+ * `emblemData` is the player's drawn emblem string (used only when the equipped emblem is the custom one).
+ */
+export const drawEmblem = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  loadout: Loadout | undefined,
+  emblemData?: string | null
+): void => {
   const id = slotId(loadout, CosmeticSlot.Emblem);
   if (id === 'emblem_none') return;
+  if (id === 'emblem_custom') {
+    if (emblemData) drawCustomEmblem(ctx, emblemData);
+    return;
+  }
   ctx.save();
   ctx.globalAlpha = 0.9;
   switch (id) {

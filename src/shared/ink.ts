@@ -34,7 +34,13 @@ export type ShopView = {
   owned: string[];
   /** equipped item id per slot */
   loadout: Record<CosmeticSlotId, string>;
+  /** the player's drawn emblem (serialized N×N grid), or null if they haven't drawn one */
+  emblem: string | null;
 };
+
+export type SaveEmblemResult =
+  | { ok: true; emblem: string }
+  | { ok: false; reason: string };
 
 export type BuyResult =
   | { ok: true; balance: number; owned: string[]; alreadyOwned: boolean }

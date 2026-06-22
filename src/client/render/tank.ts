@@ -92,7 +92,8 @@ export const drawTank = (
   turAng: number,
   loadout: Loadout | undefined,
   crumple: number,
-  stats: number[]
+  stats: number[],
+  emblemData?: string | null
 ): void => {
   const ink = inkColor(loadout); // hull/turret line colour from the equipped Ink
 
@@ -108,8 +109,8 @@ export const drawTank = (
 
   // 1) base COAT — fills the hull body
   drawCoat(ctx, b, loadout);
-  // 2) EMBLEM decal — sits on the coat
-  drawEmblem(ctx, b, loadout);
+  // 2) EMBLEM decal — sits on the coat (preset glyph or the player's drawn emblem)
+  drawEmblem(ctx, b, loadout, emblemData);
   // 3) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of cosmetics so they
   //    can never be confused with a bought look (they keep their own look/feedback).
   drawStatDoodles(ctx, b, stats);

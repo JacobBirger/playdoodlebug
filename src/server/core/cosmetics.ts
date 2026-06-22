@@ -10,16 +10,20 @@
 import { redis } from '@devvit/web/server';
 import {
   COSMETIC_SLOTS,
+  CosmeticSlot,
   cosmeticById,
+  defaultForSlot,
   defaultLoadout,
   isFreeDefault,
   type CosmeticSlotId,
 } from '../../shared/cosmetics';
-import type { BuyResult, EquipResult, ShopView } from '../../shared/ink';
+import { isValidEmblemData } from '../../shared/emblem';
+import type { BuyResult, EquipResult, SaveEmblemResult, ShopView } from '../../shared/ink';
 import { getWallet } from './ink';
 
 const ownedKey = (u: string): string => `ink:owned:${u}`;
 const loadoutKey = (u: string): string => `ink:loadout:${u}`;
+const emblemKey = (u: string): string => `ink:emblem:${u}`;
 
 /** The cosmetic ids a player has purchased (free defaults are implicitly owned, not stored). */
 export const getOwned = async (username: string): Promise<string[]> => {
@@ -42,14 +46,48 @@ export const getLoadout = async (
   return out;
 };
 
-/** The full shop snapshot for the client: balance + owned + loadout. */
+/** The player's drawn emblem (serialized N×N), or null if none/invalid. */
+export const getEmblem = async (username: string): Promise<string | null> => {
+  const raw = await redis.get(emblemKey(username));
+  return raw && isValidEmblemData(raw) ? raw : null;
+};
+
+/** The full shop snapshot for the client: balance + owned + loadout + drawn emblem. */
 export const getShop = async (username: string): Promise<ShopView> => {
-  const [balance, owned, loadout] = await Promise.all([
+  const [balance, owned, loadout, emblem] = await Promise.all([
     getWallet(username),
     getOwned(username),
     getLoadout(username),
+    getEmblem(username),
   ]);
-  return { balance, owned, loadout };
+  return { balance, owned, loadout, emblem };
+};
+
+/**
+ * Save the player's drawn emblem (validated: canonical size, valid colours, non-empty — the low-res
+ * pad is itself the first moderation gate). Stored at ink:emblem:{username}. Returns the saved data.
+ */
+export const saveEmblem = async (username: string, data: string): Promise<SaveEmblemResult> => {
+  if (!isValidEmblemData(data)) return { ok: false, reason: 'invalid emblem' };
+  await redis.set(emblemKey(username), data);
+  return { ok: true, emblem: data };
+};
+
+/**
+ * Report another player's drawn emblem (light moderation, mirroring the room report path). For v1 a
+ * report immediately clears the reported user's emblem and unequips it (resets their Emblem slot to
+ * the default), erring toward removing potentially-bad UGC. A future pass can add a review queue.
+ */
+export const reportEmblem = async (reportedUser: string): Promise<{ ok: boolean }> => {
+  await redis.del(emblemKey(reportedUser));
+  // if they had it equipped, drop the slot back to the default so nothing dangling renders
+  const equipped = await redis.hGet(loadoutKey(reportedUser), CosmeticSlot.Emblem);
+  if (equipped === 'emblem_custom') {
+    await redis.hSet(loadoutKey(reportedUser), {
+      [CosmeticSlot.Emblem]: defaultForSlot(CosmeticSlot.Emblem),
+    });
+  }
+  return { ok: true };
 };
 
 /**
@@ -92,6 +130,10 @@ export const equipCosmetic = async (
   const item = cosmeticById(id);
   if (!item) return { ok: false, reason: 'no such item' };
   if (item.slot !== slot) return { ok: false, reason: 'wrong slot for that item' };
+  // the drawn-emblem slot can only be equipped once the player has actually saved an emblem
+  if (item.kind === 'custom' && !(await getEmblem(username))) {
+    return { ok: false, reason: 'draw an emblem first' };
+  }
   if (!isFreeDefault(id)) {
     const owns = await redis.hGet(ownedKey(username), id);
     if (!owns) return { ok: false, reason: "you don't own that" };

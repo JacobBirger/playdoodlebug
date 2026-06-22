@@ -15,20 +15,150 @@ import {
   cosmeticById,
   defaultForSlot,
   defaultLoadout,
+  isCustomEmblem,
   type Cosmetic,
   type CosmeticSlotId,
 } from '../shared/cosmetics';
 import type { ShopView } from '../shared/ink';
+import {
+  EMBLEM_COLORS,
+  EMBLEM_SIZE,
+  deserializeEmblem,
+  emblemCellColorKey,
+  emptyEmblem,
+  isValidEmblemData,
+  serializeEmblem,
+  type Emblem,
+} from '../shared/emblem';
+import { PALETTE, type PaletteKey } from '../shared/palette';
 import { makeBoil, tickBoil } from './render/doodle';
 import { drawTank } from './render/tank';
 import { drawDefeat, DEFEAT_FRAMES, type Loadout } from './render/cosmetics';
+
+const cellHex = (idx: number): string => {
+  const key = emblemCellColorKey(idx);
+  return key ? PALETTE[key as PaletteKey] ?? 'transparent' : 'transparent';
+};
+
+/**
+ * The draw-your-own emblem pad — a tiny low-res grid (the low-res constraint IS the first moderation
+ * gate). Reuses the room-editor's cell-paint idea: pick a colour, paint cells, save. Persists to
+ * ink:emblem:{username} via the server, then the player can equip "Your Doodle" in the Emblem slot.
+ */
+const EmblemPad = ({
+  initial,
+  onClose,
+  onSaved,
+}: {
+  initial: string | null;
+  onClose: () => void;
+  onSaved: (data: string) => void;
+}) => {
+  const [emblem, setEmblem] = useState<Emblem>(() =>
+    initial && isValidEmblemData(initial) ? deserializeEmblem(initial) : emptyEmblem()
+  );
+  const [color, setColor] = useState(1); // default to ink
+  const [painting, setPainting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const paint = (x: number, y: number): void => {
+    setEmblem((e) => {
+      if (e.cells[y]![x] === color) return e;
+      const cells = e.cells.map((r) => r.slice());
+      cells[y]![x] = color;
+      return { cells };
+    });
+  };
+
+  const data = serializeEmblem(emblem);
+  const valid = isValidEmblemData(data);
+
+  const save = (): void => {
+    if (!valid || saving) return;
+    setSaving(true);
+    void (async () => {
+      try {
+        const res = await trpc.ink.saveEmblem.mutate({ data });
+        if (res.ok) onSaved(res.emblem);
+        else setMsg(res.reason);
+      } catch {
+        setMsg('could not save (signed in?)');
+      } finally {
+        setSaving(false);
+      }
+    })();
+  };
+
+  return (
+    <div className="overlay" role="dialog" aria-label="draw your emblem">
+      <div className="editor-card emblem-card">
+        <h2 className="overlay-title">draw your insignia</h2>
+        <p className="editor-hint">a tiny {EMBLEM_SIZE}×{EMBLEM_SIZE} doodle — paint it, save it, equip “Your Doodle”.</p>
+        <div className="emblem-colors" role="group" aria-label="colour">
+          {EMBLEM_COLORS.map((_, i) => (
+            <button
+              key={i}
+              className={`emblem-swatch ${color === i ? 'active' : ''}`}
+              aria-label={i === 0 ? 'erase' : EMBLEM_COLORS[i]}
+              style={{
+                background: i === 0 ? 'transparent' : cellHex(i),
+                backgroundImage:
+                  i === 0
+                    ? 'linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%)'
+                    : 'none',
+              }}
+              onClick={() => setColor(i)}
+            />
+          ))}
+        </div>
+        <div
+          className="emblem-grid"
+          style={{ gridTemplateColumns: `repeat(${EMBLEM_SIZE}, 1fr)` }}
+          onPointerDown={() => setPainting(true)}
+          onPointerUp={() => setPainting(false)}
+          onPointerLeave={() => setPainting(false)}
+        >
+          {emblem.cells.flatMap((row, y) =>
+            row.map((c, x) => (
+              <button
+                key={`${x},${y}`}
+                className="emblem-cell"
+                aria-label={`cell ${x},${y}`}
+                style={{ background: c === 0 ? '#fffdf6' : cellHex(c) }}
+                onPointerDown={() => paint(x, y)}
+                onPointerEnter={() => painting && paint(x, y)}
+              />
+            ))
+          )}
+        </div>
+        <div className="editor-footer">
+          <span className={`editor-valid ${valid ? 'ok' : 'bad'}`}>
+            {msg || (valid ? 'looking sharp' : 'paint at least one cell')}
+          </span>
+          <div className="editor-actions">
+            <button className="btn ghost" onClick={() => setEmblem(emptyEmblem())}>
+              clear
+            </button>
+            <button className="btn ghost" onClick={onClose}>
+              close
+            </button>
+            <button className="btn primary" disabled={!valid || saving} onClick={save}>
+              {saving ? 'saving…' : 'save'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 /**
  * A tiny animated preview of one cosmetic: a mini tank with just that item equipped over the defaults.
  * Defeat items loop their death animation so the shopper sees what they're buying. Reuses the real
  * render fns so the preview matches in-game exactly.
  */
-const CosmeticPreview = ({ item }: { item: Cosmetic }) => {
+const CosmeticPreview = ({ item, emblem }: { item: Cosmetic; emblem?: string | null }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -50,13 +180,13 @@ const CosmeticPreview = ({ item }: { item: Cosmetic }) => {
         t = (t + 1) % (DEFEAT_FRAMES + 30);
         drawDefeat(ctx, boil, lo, cx, cy, t);
       } else {
-        drawTank(ctx, boil, cx, cy, 0, -Math.PI / 2, lo, 0, [0, 0, 0, 0, 0, 0, 0]);
+        drawTank(ctx, boil, cx, cy, 0, -Math.PI / 2, lo, 0, [0, 0, 0, 0, 0, 0, 0], emblem);
       }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [item.id, item.slot]);
+  }, [item.id, item.slot, emblem]);
   return <canvas ref={ref} width={56} height={56} className="shop-preview" aria-hidden />;
 };
 
@@ -81,6 +211,7 @@ export const Shop = ({ onClose }: { onClose: () => void }) => {
   const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState<string | null>(null); // id mid-request
   const [flash, setFlash] = useState<string | null>(null); // transient message
+  const [padOpen, setPadOpen] = useState(false); // the draw-your-emblem pad
 
   useEffect(() => {
     void (async () => {
@@ -164,12 +295,30 @@ export const Shop = ({ onClose }: { onClose: () => void }) => {
                     return (
                       <div key={item.id} className={`shop-item ${isOn ? 'on' : ''}`}>
                         <div className="shop-item-top">
-                          <CosmeticPreview item={item} />
+                          <CosmeticPreview
+                            item={item}
+                            emblem={isCustomEmblem(item.id) ? shop.emblem : null}
+                          />
                           <div className="shop-item-name">{item.name}</div>
                         </div>
                         <div className="shop-item-blurb">{item.blurb}</div>
                         <div className="shop-item-foot">
-                          {isOwned ? (
+                          {isCustomEmblem(item.id) ? (
+                            <>
+                              <button className="btn ghost" onClick={() => setPadOpen(true)}>
+                                {shop.emblem ? 'redraw' : 'draw'}
+                              </button>
+                              {shop.emblem && (
+                                <button
+                                  className={`btn ghost ${isOn ? 'voted' : ''}`}
+                                  disabled={isOn || busy === item.id}
+                                  onClick={() => equip(slot, item.id)}
+                                >
+                                  {isOn ? 'equipped' : 'equip'}
+                                </button>
+                              )}
+                            </>
+                          ) : isOwned ? (
                             <button
                               className={`btn ghost ${isOn ? 'voted' : ''}`}
                               disabled={isOn || busy === item.id}
@@ -203,6 +352,17 @@ export const Shop = ({ onClose }: { onClose: () => void }) => {
           </button>
         </div>
       </div>
+      {padOpen && (
+        <EmblemPad
+          initial={shop?.emblem ?? null}
+          onClose={() => setPadOpen(false)}
+          onSaved={(saved) => {
+            setShop((s) => (s ? { ...s, emblem: saved } : s));
+            setPadOpen(false);
+            setFlash('emblem saved — equip “Your Doodle”');
+          }}
+        />
+      )}
     </div>
   );
 };

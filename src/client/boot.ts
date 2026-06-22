@@ -28,8 +28,8 @@ const MAX_STEPS = 5; // clamp catch-up after a stall so we never spiral
 export type GameHandle = {
   stop: () => void;
   setMuted: (m: boolean) => void;
-  /** update the equipped cosmetic loadout live (e.g. after the async shop fetch resolves) */
-  setLoadout: (l: Loadout | undefined) => void;
+  /** update the equipped cosmetic loadout + drawn emblem live (after the async shop fetch resolves) */
+  setLoadout: (l: Loadout | undefined, emblem?: string | null) => void;
 };
 
 type Dims = { cols: number; rows: number; cell: number; w: number; h: number };
@@ -57,6 +57,8 @@ export type BootOptions = {
   /** the player's equipped cosmetic loadout (presentation-only; rendered on the tank, never in the
    * sim). May be set after boot via the returned handle once the async shop fetch resolves. */
   loadout?: Loadout | undefined;
+  /** the player's drawn emblem (serialized N×N), shown when the custom emblem is equipped. */
+  emblemData?: string | null;
   /** called once when a run ends (death or win) with the finished score + the encoded input replay
    * (seed + every Input the sim consumed) so the server can re-simulate the run to bank ink. */
   onRunEnd?: (score: RunScore, replay: string) => void;
@@ -118,8 +120,9 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   const sfx = new Sfx();
   const shake = makeShake();
   let prevSnap: JuiceSnapshot = snapshot(game.state);
-  // the equipped cosmetic loadout (presentation-only); updatable live via the handle
+  // the equipped cosmetic loadout + drawn emblem (presentation-only); updatable live via the handle
   let loadout: Loadout | undefined = opts.loadout;
+  let emblemData: string | null | undefined = opts.emblemData;
   // boil frame at which the player died — drives the Defeat animation timer (presentation-only)
   let deathBoilFrame: number | null = null;
 
@@ -201,6 +204,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
       started: input.started(),
       suppressEndText: true,
       loadout,
+      emblemData,
       deathT: deathBoilFrame == null ? null : boil.frame - deathBoilFrame,
     });
     ctx.restore();
@@ -227,8 +231,9 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
 
   return {
     setMuted: (m: boolean) => sfx.setMuted(m),
-    setLoadout: (l: Loadout | undefined) => {
+    setLoadout: (l: Loadout | undefined, emblem?: string | null) => {
       loadout = l;
+      if (emblem !== undefined) emblemData = emblem;
     },
     stop: () => {
       running = false;

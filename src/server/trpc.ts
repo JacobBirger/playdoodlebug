@@ -8,7 +8,8 @@ import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { getRecentTanks, recordTank } from './core/gallery';
 import { bankRun, getWallet } from './core/ink';
-import { buyCosmetic, equipCosmetic, getShop } from './core/cosmetics';
+import { buyCosmetic, equipCosmetic, getShop, reportEmblem, saveEmblem } from './core/cosmetics';
+import { EMBLEM_SIZE } from '../shared/emblem';
 import { dateKey, seedForDate } from '../shared/daily';
 import { MAX_REPLAY_FRAMES } from '../shared/sim/replay';
 import { COSMETIC_SLOTS, type CosmeticSlotId } from '../shared/cosmetics';
@@ -206,6 +207,24 @@ export const appRouter = t.router({
         const username = await reddit.getCurrentUsername();
         if (!username) return { ok: false as const, reason: 'sign in to equip' };
         return await equipCosmetic(username, input.slot as CosmeticSlotId, input.id);
+      }),
+
+    /** Save the player's drawn emblem (validated low-res N×N grid). */
+    saveEmblem: publicProcedure
+      .input(z.object({ data: z.string().length(EMBLEM_SIZE * EMBLEM_SIZE) }))
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'sign in to save an emblem' };
+        return await saveEmblem(username, input.data);
+      }),
+
+    /** Report another player's drawn emblem (light moderation — clears it). */
+    reportEmblem: publicProcedure
+      .input(z.object({ user: z.string().max(64) }))
+      .mutation(async ({ input }) => {
+        const me = await reddit.getCurrentUsername();
+        if (!me) return { ok: false as const };
+        return await reportEmblem(input.user);
       }),
   }),
 });

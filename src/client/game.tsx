@@ -32,9 +32,10 @@ export const App = () => {
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
-  // the player's equipped cosmetic loadout (presentation-only); drawn on the tank, refreshed when the
-  // shop closes (equipping changes it). undefined ⇒ render with free defaults.
+  // the player's equipped cosmetic loadout + drawn emblem (presentation-only); drawn on the tank,
+  // refreshed when the shop closes (equipping/drawing changes them). undefined ⇒ render with defaults.
   const [loadout, setLoadout] = useState<Loadout | undefined>(undefined);
+  const [emblemData, setEmblemData] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   // null = the mode menu is up (no game booted yet); otherwise the chosen game mode is running
   const [mode, setMode] = useState<ModeId | null>(null);
@@ -120,6 +121,7 @@ export const App = () => {
         mode,
         pool: infinite ? [] : pool, // Infinite doesn't inject community rooms
         loadout,
+        emblemData,
         onRunEnd,
         onRunStart: () => {
           setResult(null);
@@ -154,17 +156,20 @@ export const App = () => {
     void (async () => {
       try {
         const shop = await trpc.ink.shop.query();
-        if (shop) setLoadout(shop.loadout);
+        if (shop) {
+          setLoadout(shop.loadout);
+          setEmblemData(shop.emblem);
+        }
       } catch {
         /* signed out / offline — keep defaults */
       }
     })();
   }, [shopOpen]);
 
-  // push loadout changes to the running game without re-booting (no run restart)
+  // push loadout + emblem changes to the running game without re-booting (no run restart)
   useEffect(() => {
-    handleRef.current?.setLoadout(loadout);
-  }, [loadout]);
+    handleRef.current?.setLoadout(loadout, emblemData);
+  }, [loadout, emblemData]);
 
   const dismiss = (): void => {
     setResult(null);
