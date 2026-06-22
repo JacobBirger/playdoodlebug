@@ -1,0 +1,197 @@
+# INK-PLAN.md — Ink Ammo currency + tank customization
+
+Phase 0 output: the **real** integration map (names/paths verified against the current code),
+how the run-results flow works today, where each phase hooks in, and the open questions that need
+an owner decision before Phase 1 writes feature code.
+
+> Source of truth is the code, not the original prompt. Everything below was read from the repo on
+> 2026-06-22. Paths are under `playdoodlebug/src/`.
+
+---
+
+## 1. Integration map — real modules & functions
+
+### Earning / run flow
+| Concern | Where it lives | Notes |
+|---|---|---|
+| Style-points system | `shared/sim/score.ts` → `styleScore(StyleTally)` and `computeScore(s, won)` | Style is **capped at `STYLE_CAP = 50_000`**. `RunScore` already carries `depth`, `style`, `won`, `stats`, `pens`. This is what we normalize into the multiplier. |
+| Style tally accumulation | `shared/sim/types.ts` → `StyleTally` (`pensUsed` bitmask, `ricochetKills`, `terrainIgnited`, `flashyKills`); incremented in `shared/sim/update.ts` | No per-floor or total **kill count** exists yet. ⚠️ see §3. |
+| Run-end fired | `client/boot.ts` ~L130 — when `phase === Dead \|\| Won`, calls `opts.onRunEnd(computeScore(...))` exactly once | Single, clean hook. |
+| Run-end consumed / submitted | `client/game.tsx` `onRunEnd` ~L59 → `trpc.leaderboard.submit.mutate({...})` | This is where the ink bank call gets added. |
+| Depth (rooms cleared) | `GameState.depth`, incremented in `shared/sim/state.ts` `advanceRoom` | Currently the only "progress" number; **floor reached** is `GameState.floor`. |
+
+### Server / persistence
+| Concern | Where it lives | Notes |
+|---|---|---|
+| tRPC router | `server/trpc.ts` `appRouter` | Add an `ink` sub-router here (`bank`, `wallet`, `catalog`/`buy`/`equip`). |
+| Redis access | `@devvit/web/server` `redis`; pattern in `server/core/leaderboard.ts`, `rooms.ts`, `gallery.ts` | Helpers: `zAdd/zScore/zRange/zRank/zCard`, `hSet/hGet/hMGet`, `get/set`, `expire`. Keys are plain strings. |
+| Identity | `reddit.getCurrentUsername()` (used everywhere) | ⚠️ Prompt keys ink by **userId**; the codebase keys everything (leaderboard, rooms, gallery) by **username**. See open question Q3. |
+| Leaderboard write | `server/core/leaderboard.ts` `submitScore` | **Currently trusts the client `total`/`depth`/`seconds`/`style` verbatim — no server recompute.** This is the existing anti-cheat gap; our ink design must not inherit it. |
+| Gallery (community surface) | `server/core/gallery.ts` `recordTank` / `getRecentTanks`; type `TankBuild` in `shared/daily.ts` | Phase 6 adds cosmetics to `TankBuild`. |
+| Wire types | `shared/daily.ts` (`ScoreSubmission`, `TankBuild`, `LeaderboardEntry`) | Cosmetic ids/loadout types will live in new shared code so client+server agree. |
+
+### Render / cosmetics
+| Concern | Where it lives | Notes |
+|---|---|---|
+| Tank render | `client/render/tank.ts` `drawTank(ctx,b,x,y,bodyAng,turAng,col,crumple,stats)` | Called from `scene.ts` L164 with `col = PALETTE.ink`. Current internal order: treads → **hull fill (col)** → `drawStatDoodles` → crumple → turret → turret base. |
+| Functional stat-mods | `client/render/tank.ts` `drawStatDoodles` | These are the "this makes me faster" doodles. Locked render order keeps them **above** cosmetics with their look intact. |
+| Player projectile color | `client/render/scene.ts` L99-118 — player branch `strokeStyle = PALETTE.graphite`; enemy branch `PALETTE.foe` | **Ink slot tints the player branch only.** Enemy color is a separate literal — provably untouched. |
+| HUD | `client/render/hud.ts` `drawHUD` | Inkwell/reservoir counter goes here (diegetic, top corner near "armour:"). |
+| Boil/wobble + palette + fonts | `client/render/doodle.ts` (`wline/wcircle/wrect/wob/makeBoil/tickBoil`); `shared/palette.ts` (`PALETTE`); fonts `"Patrick Hand"`, `"Gloria Hallelujah"` in canvas `ctx.font` | Ink drops + cosmetics must use these. |
+| Particles | `GameState.parts` + `splat()` in `update.ts`; rendered `scene.ts` L153 | Model for ink-drop entities (but drops need magnet/collect behavior, so a dedicated sim array). |
+
+### Death / kill paths (where drops spawn)
+| Concern | Where it lives | Notes |
+|---|---|---|
+| **Single foe-death path** | `shared/sim/update.ts` `killFoe(s,rng,f,flashy)` ~L86 | ✅ ALL foe deaths funnel here (bullets, fire, ink pool, eraser self-destruct). Wiring drops here covers **every** enemy incl. owner's future ones. |
+| Boss death | `shared/sim/boss.ts` `damageBoss`/`damageWormHead` set `boss.dead = true`; room gate `roomCleared` in `update.ts` L674 | Boss "geyser" of 10 drops spawns on the `dead` transition (detect in `update.ts` boss step or in `stepBoss`). |
+| Room clear | `update.ts` `roomCleared(s)` L674, `updateExit` L678 | The "sweep all remaining drops to player" trigger. |
+
+### Shop / editor reuse
+| Concern | Where it lives | Notes |
+|---|---|---|
+| Hub/menu | `client/game.tsx` `ModeMenu` | The stationery-stall shop is a new overlay reachable from here (NOT the in-run Barracks). |
+| In-run Barracks (DO NOT TOUCH) | `client/render/hud.ts` `drawBarracks`; offers in `sim/gen.ts`/`state.ts` | Stays free/functional/in-run. |
+| Emblem canvas (Phase 5) | `client/RoomEditor.tsx` | ⚠️ The editor is a **grid-of-cells** painter (Tile enum), not a freeform pixel canvas. Reusing it for a low-res emblem means either a small N×N cell pad (fits the aesthetic) or a separate tiny `<canvas>`. See Q4. |
+
+---
+
+## 2. How the run-results flow works today (so we hook it correctly)
+
+1. `boot.ts` RAF loop steps the deterministic sim. When `phase` becomes `Dead`/`Won`, it calls
+   `onRunEnd(computeScore(state, won))` **once**.
+2. `computeScore` (pure, in `score.ts`) reads the finished `GameState` → `RunScore`
+   (`depth, ticks, seconds, style, won, total, stats, pens`).
+3. `game.tsx` `onRunEnd` sends `RunScore` fields to `trpc.leaderboard.submit` (Daily only; Infinite
+   is local). Server `submitScore` stores best-of-day, updates flair, records the tank.
+
+**Where ink slots in:** at step 3, after computing the run, we also bank ink. Per the locked design
+the **server** must compute the banked total, so the client cannot send a finished ink number — it
+sends the **recomputable run record** and the server runs `computeRunInk`. The live inkwell HUD during
+play is just the running kill-tally (cosmetic), reconciled to the server's authoritative value on bank.
+
+---
+
+## 3. The one real architectural decision: kills-per-floor data (anti-cheat)
+
+`computeRunInk` needs `Σ enemy_value` and `Σ boss_value` where value scales by **floor number**. Today
+the sim tracks **neither total kills nor kills-per-floor** — only `depth` (rooms cleared) and `style`.
+
+To keep ink **server-authoritative and recomputable** (the locked anti-cheat boundary), the server must
+be able to derive ink from data it trusts. Two viable routes:
+
+- **(A) Track kills-per-floor in the deterministic sim** (`GameState.killsByFloor: number[]`,
+  incremented in `killFoe`/boss-death, keyed by `s.floor`). `computeRunInk` is then a pure function of
+  `{killsByFloor, bossesByFloor, styleScore}`. The client submits these counts; **the server can
+  re-simulate the seed+inputs to verify them** because the sim is deterministic (same trust model the
+  leaderboard *should* use). This is the prompt's intent ("derive ink from the validated/recomputable
+  run record… the sim is deterministic and seeded").
+  - Cost: a new `GameState` field (determinism tests still pass — it evolves identically per the
+    contract), and a decision on whether the server actually re-sims now or trusts-but-bounds for v1.
+- **(B) Server bounds-checks** counts against `depth`/`floor` caps (max possible enemies per floor from
+  `gen.ts`/`foes.ts`) without full re-sim. Cheaper, weaker — a cheater could claim max-legal kills.
+
+**Recommendation:** (A) for the data shape (it's the honest model and cheap to add), and for v1 have the
+server **bound** the submitted counts by what's reachable for the claimed `floor`/`depth` (B as the
+enforcement), with full re-sim as a documented Phase-6 hardening step. This avoids running the whole sim
+on the server in the hot path now, while keeping the door open. **Needs owner sign-off (Q1).**
+
+`computeRunInk(runResult)` stays a **pure, unit-tested** function regardless (added to the sim test
+suite next to `score.test.ts`), taking the counts + style and returning the integer bank.
+
+---
+
+## 4. Per-phase hook points
+
+- **Phase 1 (earning):**
+  - New sim entity: `GameState.inkDrops` + magnet/vacuum in `update.ts`; spawn in `killFoe` + boss-death.
+  - New `GameState.killsByFloor` (per §3) incremented in `killFoe`/boss-death.
+  - `computeRunInk` in new `shared/sim/ink.ts` (pure) + `ink.test.ts`.
+  - HUD inkwell in `hud.ts`; drop render in `scene.ts` (boil primitives).
+  - Server: `ink.bank` tRPC mutation → `computeRunInk` → `redis` `ink:wallet:{id}` (server-written).
+  - `game.tsx` `onRunEnd` also calls `ink.bank` with the run record.
+- **Phase 2 (shop):** `shared/ink/catalog.ts` (ids+prices+slots, shared); `ink.buy`/`ink.equip`
+  mutations validating wallet/ownership; `ink:owned` / `ink:loadout` keys; stationery-stall overlay off
+  `game.tsx`.
+- **Phase 3 (render):** thread loadout into `drawTank` using the **locked order**; tint player bullets
+  in `scene.ts`; assert enemy bullet color literal unchanged.
+- **Phase 4 (content):** preset coats/hats(boil-animated)/defeat anims; reduced-motion respected
+  (`boil.reduced` already exists).
+- **Phase 5 (emblem):** small low-res pad (see Q4) → `ink:emblem:{id}` → Emblem slot; report path like
+  rooms.
+- **Phase 6 (surfacing):** cosmetics into `TankBuild`, leaderboard avatar, gallery pins, room-author
+  signature, defeat card; economy + anti-cheat audit; README.
+
+## 5. Locked render order (to implement in Phase 3)
+```
+base coat (fill)  →  emblem decal  →  FUNCTIONAL STAT MODS (drawStatDoodles, shimmer, on top)
+                  →  hull outline (ink color)  →  hat
+```
+`drawStatDoodles` stays exactly where it is in z-order relative to cosmetics: **above** coat+emblem,
+**below** the hat. Lock before drawing any cosmetic.
+
+---
+
+## 6. OPEN QUESTIONS — need owner answers before Phase 1
+
+- **Q1 — Anti-cheat depth for v1.** Approve approach (A)+bounds from §3 (add `killsByFloor` to sim,
+  server bounds-checks submitted counts now, full re-sim deferred to Phase 6)? Or do you want full
+  server re-simulation of the run from seed+inputs immediately (heavier; also implies capturing the
+  input stream, which isn't recorded today)?
+- **Q2 — Death banking (prompt asked to confirm).** Default = **bank at run end including deaths**
+  (a run dying on floor 3 pays for floors 1–3). Confirm, or switch to **win-only**.
+- **Q3 — Key by username vs userId.** Prompt says `ink:*:{userId}`; the whole existing codebase keys by
+  **username** (`reddit.getCurrentUsername()`) and never fetches userId. Recommend keying ink by
+  **username** for consistency (one identity model) unless you specifically want userId (rename-proof,
+  but requires plumbing `reddit.getCurrentUser().id` everywhere). Pick one.
+- **Q4 — Emblem input model.** The room editor is a grid-of-cells painter, not freeform pixels. For
+  player-drawn emblems, prefer a small **N×N doodle-cell pad** (matches the hand-drawn identity, trivial
+  to store compactly, reuses editor patterns) or a tiny freeform `<canvas>` stored as a low-res blob?
+  Recommend the cell pad.
+- **Q5 — Style normalization range.** `styleScore` is `raw` capped at `STYLE_CAP = 50_000`. Proposed
+  mapping: `style_multiplier = 1.0 + 1.5 * clamp(styleScore / STYLE_CAP, 0, 1)` → range **1.0–2.5**.
+  This makes a maxed-style run exactly 2.5×. OK, or do you want the knee tuned (e.g. most runs land at
+  1.0–1.6 so 2.5 is rare)? Recorded here once decided.
+
+---
+
+## 7. Decisions log (owner-answered 2026-06-22)
+- **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
+  (see §8): the run's **input stream must be captured client-side and transmitted**, because the server
+  recomputes kill counts/style by re-running `createGame(seed,…)` + `update(game, input)×N`. The sim is
+  already designed to be replayable (`types.ts` L303 "runs replayable & testable"; `update.test.ts`
+  replays input scripts) but **nothing records the live input stream today** — that layer is new work in
+  Phase 1.
+- **Q2 → Bank at run end including deaths.** A run that dies on floor 3 pays for floors 1–3; unlimited
+  replay keeps earning. Never zero.
+- **Q3 → Key ink by Reddit username** (consistent with leaderboard/rooms/gallery). Redis keys become
+  `ink:wallet:{username}`, `ink:owned:{username}`, `ink:loadout:{username}`, `ink:emblem:{username}`.
+- **Q4 → N×N doodle-cell emblem pad**, reusing room-editor cell-paint patterns; stored as a compact
+  string; light report-based moderation like rooms.
+- **Q5 → Style multiplier mapping (proposed, owner to confirm the knee):**
+  `style_multiplier = 1.0 + 1.5 * clamp(styleScore / STYLE_CAP, 0, 1)`, range **1.0–2.5**. Will record
+  the final curve here once playtest income is known (Phase 6 balance pass).
+
+## 8. Consequence of Q1 (full re-sim) — input-stream capture (new Phase-1 work)
+Re-simulation needs deterministic inputs. Plan:
+- **Capture:** in `boot.ts`, record each `input.sample()` per sim step into a run-scoped log (only while
+  `input.started()`), reset on restart. Inputs are small plain structs (`Input` in `types.ts`).
+- **Compress:** runs are 60Hz and can be thousands of frames. Encode with **delta/RLE** (most frames
+  repeat the previous input) into a compact string; cap length defensively.
+- **Transport:** send `{ seed, mode, encodedInputs }` to a new server `ink.bank` mutation.
+- **Server replay:** server runs the *same* `createGame` + decoded `update` loop, reaching `Dead/Won`,
+  then computes counts → `computeRunInk` → writes `ink:wallet`. The client's live inkwell is cosmetic and
+  is reconciled to the server's returned authoritative balance.
+- **Guard rails:** bound `encodedInputs` size and tick count (`z` schema), reject mismatched
+  seed/over-long runs. This *also* gives the existing leaderboard a real verification path (noted, but
+  changing the leaderboard is out of scope without owner OK).
+- ⚠️ **Determinism dependency:** the server must run byte-identical sim code. It already can (shared
+  `sim/` is pure, DOM-free, compiled for both sides). Anything that makes the run non-deterministic
+  (e.g. `refitRoom` on a client resize mid-run changing `cols/rows`) would break replay — **the captured
+  log must include any such dimension changes, or banking must key off a fixed sim size.** Flagged for
+  Phase 1 design.
+
+## 9. Repo note
+This working copy is **not a git repository** (`git` reports false; no `.git`). The phase commits
+(`ink-0 plan` … `ink-6 surfacing`) can't run until it's initialized. Will offer to `git init` before
+Phase 1, or proceed without commits if you prefer.
