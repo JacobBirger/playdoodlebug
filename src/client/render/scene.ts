@@ -10,6 +10,7 @@ import { Phase, PenId } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank, drawTankAmmo, drawTankFuel } from './tank';
+import { inkShotColor, type Loadout } from './cosmetics';
 import { drawBoss } from './boss';
 import {
   drawHUD,
@@ -41,6 +42,9 @@ export type SceneFlags = {
   started: boolean;
   /** when true, the canvas skips its own Dead/Won text (a richer React overlay handles it) */
   suppressEndText?: boolean;
+  /** the player's equipped cosmetic loadout (presentation-only; never touches the sim). Absent ⇒
+   * everything renders with its free defaults. */
+  loadout?: Loadout | undefined;
 };
 
 export const renderScene = (
@@ -95,6 +99,9 @@ export const renderScene = (
   }
   ctx.globalAlpha = 1;
 
+  // the player's own-shot tint comes from the equipped Ink slot. ENEMY shots are a FIXED literal
+  // (PALETTE.foe) and are NEVER tinted — a cosmetic must never make incoming fire harder to read.
+  const playerShot = inkShotColor(flags.loadout);
   // bullets
   for (const bl of s.bullets) {
     if (bl.foe) {
@@ -106,7 +113,7 @@ export const renderScene = (
       // a box-bounced PENCIL shot is drawn lighter — the tell that it's spent its ricochet and the
       // next thing it touches will destroy it.
       ctx.globalAlpha = bl.boxBounced ? 0.45 : 1;
-      ctx.strokeStyle = PALETTE.graphite;
+      ctx.strokeStyle = playerShot;
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -180,7 +187,7 @@ export const renderScene = (
         s.player.y,
         s.player.ang,
         s.player.tang,
-        PALETTE.ink,
+        flags.loadout,
         PLAYER.startHp - s.player.hp,
         s.player.stats
       );

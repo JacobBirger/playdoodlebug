@@ -196,6 +196,23 @@ Gate green (type-check / eslint / 137 tests / build):
   don't render on the tank yet — that's Phase 3.
 - ⚠️ Live-only: actual Redis persistence across sessions needs the test subreddit.
 
+## Phase 3 — DONE (cosmetic render pipeline) ✅
+Gate green (type-check / eslint / 140 tests / build):
+- **`client/render/cosmetics.ts`** — resolves a loadout to draw fns: `inkColor` (hull/turret line),
+  `inkShotColor` (player tracer, defaults to the original graphite), `drawCoat` (fill, e.g. crosshatch),
+  `drawEmblem` (decal), `drawHat` (boil-animated, e.g. the bobbing party cone).
+- **`drawTank` rewritten to the LOCKED order:** treads → coat fill → emblem → STAT-MODS (on top) →
+  crumple → ink hull outline → turret(ink) → hat. The `col` param became `loadout`. Stat-doodles sit
+  above cosmetics, below the hat — a bought look can never be mistaken for a stat mod.
+- **Projectile safety:** player bullets use `inkShotColor(loadout)`; enemy bullets remain the fixed
+  `PALETTE.foe` literal. `cosmetics.test.ts` asserts the Ink slot never resolves to the enemy colour.
+- **Loadout stays OUT of the sim:** fetched via `ink.shop` in `game.tsx`, threaded boot → `SceneFlags`
+  → `drawTank` as presentation-only; `GameHandle.setLoadout` pushes live equips without rebooting the
+  run. Determinism tests unaffected (no GameState change).
+- ⚠️ **Phase-6 legibility note:** the `coat_hatch` crosshatch and a few stat-doodles both use graphite;
+  on a hatched coat they can blend. Stat-mods draw on top so they still show, but the verify pass should
+  eyeball contrast (and maybe give stat-doodles a halo/reserved-zone clear). Flagged, not yet tuned.
+
 ## 7. Decisions log (owner-answered 2026-06-22)
 - **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
   (see §8): the run's **input stream must be captured client-side and transmitted**, because the server

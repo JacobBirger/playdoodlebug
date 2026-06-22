@@ -11,6 +11,10 @@ import type { RunScore } from '../shared/sim/score';
 import { shareLine } from '../shared/sim/score';
 import { Mode, type ModeId } from '../shared/sim/types';
 import type { LeaderboardView } from '../shared/daily';
+import type { CosmeticSlotId } from '../shared/cosmetics';
+
+/** Presentation-only equipped loadout (slot → cosmetic id), mirrored from the server shop snapshot. */
+type Loadout = Record<CosmeticSlotId, string>;
 
 /**
  * Page host for the expanded game view. React mounts the canvas (the game draws itself via the RAF
@@ -28,6 +32,9 @@ export const App = () => {
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  // the player's equipped cosmetic loadout (presentation-only); drawn on the tank, refreshed when the
+  // shop closes (equipping changes it). undefined ⇒ render with free defaults.
+  const [loadout, setLoadout] = useState<Loadout | undefined>(undefined);
   const [muted, setMuted] = useState(false);
   // null = the mode menu is up (no game booted yet); otherwise the chosen game mode is running
   const [mode, setMode] = useState<ModeId | null>(null);
@@ -112,6 +119,7 @@ export const App = () => {
         seed: infinite ? (seed ?? 0) ^ 0x1f1f1f : seed, // a distinct seed so Infinite ≠ today's Daily
         mode,
         pool: infinite ? [] : pool, // Infinite doesn't inject community rooms
+        loadout,
         onRunEnd,
         onRunStart: () => {
           setResult(null);
@@ -138,6 +146,25 @@ export const App = () => {
   useEffect(() => {
     handleRef.current?.setMuted(muted);
   }, [muted]);
+
+  // fetch the equipped loadout on mount + whenever the shop closes (equipping there changes it), so
+  // the tank shows what the player owns. Presentation-only; failures just leave the defaults.
+  useEffect(() => {
+    if (shopOpen) return; // refresh on close, not while open
+    void (async () => {
+      try {
+        const shop = await trpc.ink.shop.query();
+        if (shop) setLoadout(shop.loadout);
+      } catch {
+        /* signed out / offline — keep defaults */
+      }
+    })();
+  }, [shopOpen]);
+
+  // push loadout changes to the running game without re-booting (no run restart)
+  useEffect(() => {
+    handleRef.current?.setLoadout(loadout);
+  }, [loadout]);
 
   const dismiss = (): void => {
     setResult(null);

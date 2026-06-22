@@ -8,6 +8,7 @@ import { FoeKind, Stat, type Foe, type Player } from '../../shared/sim/types';
 import { clipSize, reloadFrames, SCORCH } from '../../shared/sim/constants';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
+import { drawCoat, drawEmblem, drawHat, inkColor, type Loadout } from './cosmetics';
 
 /**
  * Draw the "kid logic" doodle for each passive stat directly onto the hull (design §4: build =
@@ -74,7 +75,14 @@ const drawStatDoodles = (ctx: CanvasRenderingContext2D, b: Boil, stats: number[]
   }
 };
 
-/** crumple = (startHp - hp): 0 crisp .. higher = more damage scribbles across the hull. */
+/**
+ * Draw the player tank with its cosmetic loadout, in the LOCKED render order (design §D.2):
+ *   treads → base COAT (fill) → EMBLEM decal → FUNCTIONAL STAT MODS (shimmer, on top) → crumple
+ *   → hull outline (INK colour) → turret (ink) → HAT (on top of all).
+ * `loadout` is presentation-only (fetched from the server; never in the sim). The Ink slot colours the
+ * hull/turret outline here and the player's projectiles in scene.ts — enemy fire is never tinted.
+ * `crumple = startHp - hp`: 0 crisp .. higher = more damage scribbles.
+ */
 export const drawTank = (
   ctx: CanvasRenderingContext2D,
   b: Boil,
@@ -82,52 +90,66 @@ export const drawTank = (
   y: number,
   bodyAng: number,
   turAng: number,
-  col: string,
+  loadout: Loadout | undefined,
   crumple: number,
   stats: number[]
 ): void => {
+  const ink = inkColor(loadout); // hull/turret line colour from the equipped Ink
+
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(bodyAng);
   // treads
   ctx.fillStyle = '#3a3a3a';
   for (const sy of [-12, 8]) ctx.fillRect(-15, sy, 30, 6);
-  ctx.strokeStyle = PALETTE.ink;
+  ctx.strokeStyle = ink;
   ctx.lineWidth = 2;
   for (const sy of [-12, 8]) wrect(ctx, b, -15, sy, 30, 6, 1);
-  // hull
-  ctx.fillStyle = col;
-  ctx.fillRect(-13, -10, 26, 20);
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = PALETTE.ink;
-  wrect(ctx, b, -13, -10, 26, 20, 1.6);
-  // build identity — the stat doodles drawn onto the hull
+
+  // 1) base COAT — fills the hull body
+  drawCoat(ctx, b, loadout);
+  // 2) EMBLEM decal — sits on the coat
+  drawEmblem(ctx, b, loadout);
+  // 3) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of cosmetics so they
+  //    can never be confused with a bought look (they keep their own look/feedback).
   drawStatDoodles(ctx, b, stats);
-  // crumple scribbles as it takes damage
+  // crumple scribbles as it takes damage (functional damage feedback, above cosmetics)
   ctx.lineWidth = 1.6;
   ctx.globalAlpha = 0.8;
   for (let i = 0; i < crumple; i++) {
     wline(ctx, b, -12 + i * 3, -9 + i * 2, 12 - i * 2, 9 - i, 2.4);
   }
   ctx.globalAlpha = 1;
+  // 4) hull OUTLINE in the ink colour, over the filled+decaled body
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = ink;
+  wrect(ctx, b, -13, -10, 26, 20, 1.6);
   ctx.restore();
 
-  // turret (drawn in world space so it aims at the cursor independent of the hull)
+  // turret (drawn in world space so it aims at the cursor independent of the hull) — ink colour
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(turAng);
-  ctx.strokeStyle = PALETTE.ink;
+  ctx.strokeStyle = ink;
   ctx.lineWidth = 4;
   wline(ctx, b, 0, 0, 20, 0, 1.2);
   ctx.restore();
 
+  // turret base — ink-coloured cap
   ctx.lineWidth = 2;
-  ctx.fillStyle = col;
+  ctx.fillStyle = ink;
   ctx.beginPath();
   ctx.arc(x, y, 7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = PALETTE.ink;
+  ctx.strokeStyle = ink;
   wcircle(ctx, b, x, y, 7, 1);
+
+  // 5) HAT — last, on top of everything (hull-local space), idle-animated via the boil clock
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(bodyAng);
+  drawHat(ctx, b, loadout);
+  ctx.restore();
 };
 
 /**

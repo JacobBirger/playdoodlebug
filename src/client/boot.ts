@@ -8,6 +8,7 @@
  */
 import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
+import type { Loadout } from './render/cosmetics';
 import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
 import { Phase, Mode, type Input, type ModeId } from '../shared/sim/types';
@@ -24,7 +25,12 @@ const MIN_ROWS = 10;
 const SIM_DT = 1000 / 60; // fixed 60Hz sim
 const MAX_STEPS = 5; // clamp catch-up after a stall so we never spiral
 
-export type GameHandle = { stop: () => void; setMuted: (m: boolean) => void };
+export type GameHandle = {
+  stop: () => void;
+  setMuted: (m: boolean) => void;
+  /** update the equipped cosmetic loadout live (e.g. after the async shop fetch resolves) */
+  setLoadout: (l: Loadout | undefined) => void;
+};
 
 type Dims = { cols: number; rows: number; cell: number; w: number; h: number };
 
@@ -48,6 +54,9 @@ export type BootOptions = {
   pool?: PoolRoom[];
   /** when set, run a single-room sandbox testing this serialized authored room (editor preview) */
   testRoom?: string | undefined;
+  /** the player's equipped cosmetic loadout (presentation-only; rendered on the tank, never in the
+   * sim). May be set after boot via the returned handle once the async shop fetch resolves. */
+  loadout?: Loadout | undefined;
   /** called once when a run ends (death or win) with the finished score + the encoded input replay
    * (seed + every Input the sim consumed) so the server can re-simulate the run to bank ink. */
   onRunEnd?: (score: RunScore, replay: string) => void;
@@ -109,6 +118,8 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   const sfx = new Sfx();
   const shake = makeShake();
   let prevSnap: JuiceSnapshot = snapshot(game.state);
+  // the equipped cosmetic loadout (presentation-only); updatable live via the handle
+  let loadout: Loadout | undefined = opts.loadout;
 
   let raf = 0;
   let running = true;
@@ -181,7 +192,11 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.save();
     ctx.translate(shake.x, shake.y);
-    renderScene(ctx, boil, game.state, { started: input.started(), suppressEndText: true });
+    renderScene(ctx, boil, game.state, {
+      started: input.started(),
+      suppressEndText: true,
+      loadout,
+    });
     ctx.restore();
 
     // on-screen virtual joystick hint (mobile only — null on desktop)
@@ -206,6 +221,9 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
 
   return {
     setMuted: (m: boolean) => sfx.setMuted(m),
+    setLoadout: (l: Loadout | undefined) => {
+      loadout = l;
+    },
     stop: () => {
       running = false;
       sfx.setMuted(true); // tears down buzz + ambient pad on unmount/reboot
