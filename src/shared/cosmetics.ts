@@ -63,12 +63,14 @@ export const COSMETICS: readonly Cosmetic[] = [
   { id: 'coat_plaid', slot: CosmeticSlot.Coat, name: 'Plaid', price: 340, blurb: 'a cosy criss-cross flannel.' },
   { id: 'coat_coffee', slot: CosmeticSlot.Coat, name: 'Coffee Stain', price: 400, blurb: 'someone set a mug down on you. battle-worn.' },
 
-  // ── Hat (headgear, boil-animated) ── hats 150–300, one prestige animated
-  { id: 'hat_none', slot: CosmeticSlot.Hat, name: 'Bare-Headed', price: 0, blurb: 'no frills.', kind: 'default' },
-  { id: 'hat_party', slot: CosmeticSlot.Hat, name: 'Party Cone', price: 150, blurb: 'a doodled party hat. it bobs.' },
-  { id: 'hat_boat', slot: CosmeticSlot.Hat, name: 'Paper Boat', price: 200, blurb: 'a folded newspaper boat, gently rocking.' },
-  { id: 'hat_googly', slot: CosmeticSlot.Hat, name: 'Googly Eye', price: 260, blurb: 'one big wandering eye. it watches.' },
-  { id: 'hat_propeller', slot: CosmeticSlot.Hat, name: 'Propeller Cap', price: 800, blurb: 'a beanie with a spinning propeller. prestige.' },
+  // ── Muzzle (attachment at the end of the gun barrel, boil-animated) ── 150–300 + one prestige
+  // NOTE: slot id stays `Hat` and the item ids stay `hat_*` — both are STABLE (serialized in saved
+  // loadouts). Only the theme/render changed: these are barrel attachments, not headgear.
+  { id: 'hat_none', slot: CosmeticSlot.Hat, name: 'Bare Muzzle', price: 0, blurb: 'just the barrel.', kind: 'default' },
+  { id: 'hat_party', slot: CosmeticSlot.Hat, name: 'Bayonet', price: 150, blurb: 'a little blade fixed to the muzzle.' },
+  { id: 'hat_boat', slot: CosmeticSlot.Hat, name: 'Pennant', price: 200, blurb: 'a tiny paper flag that flutters off the barrel.' },
+  { id: 'hat_googly', slot: CosmeticSlot.Hat, name: 'Googly Muzzle', price: 260, blurb: 'one big wandering eye on the barrel end. it watches.' },
+  { id: 'hat_propeller', slot: CosmeticSlot.Hat, name: 'Spinning Brake', price: 800, blurb: 'a muzzle brake with whirling vanes. prestige.' },
 
   // ── Emblem (insignia decal) ──
   { id: 'emblem_none', slot: CosmeticSlot.Emblem, name: 'No Insignia', price: 0, blurb: 'a blank hull.', kind: 'default' },

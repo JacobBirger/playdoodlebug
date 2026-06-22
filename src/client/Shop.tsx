@@ -193,7 +193,7 @@ const CosmeticPreview = ({ item, emblem }: { item: Cosmetic; emblem?: string | n
 const SLOT_LABEL: Record<CosmeticSlotId, string> = {
   ink: 'Ink',
   coat: 'Coat',
-  hat: 'Hat',
+  hat: 'Muzzle',
   emblem: 'Emblem',
   defeat: 'Defeat',
 };
@@ -201,7 +201,7 @@ const SLOT_LABEL: Record<CosmeticSlotId, string> = {
 const SLOT_HINT: Record<CosmeticSlotId, string> = {
   ink: 'hull line + your shot colour',
   coat: 'body fill',
-  hat: 'headgear',
+  hat: 'barrel-end attachment',
   emblem: 'hull insignia',
   defeat: 'how you crumple',
 };

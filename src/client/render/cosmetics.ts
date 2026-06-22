@@ -178,22 +178,29 @@ const drawStar = (ctx: CanvasRenderingContext2D, r: number): void => {
   ctx.closePath();
 };
 
+// The emblem decal sits on the REAR-LEFT of the hull (away from the centre turret-base + barrel, which
+// are drawn on top and would otherwise hide it). Hull is -13..13 x, -10..10 y; the turret base is a
+// r=7 disc at centre, so we offset the decal back toward the rear plate.
+const EMBLEM_CX = -5;
+const EMBLEM_CY = 0;
+const EMBLEM_SPAN = 13;
+
 /**
- * Render the player's drawn emblem (serialized N×N) as a small decal centred on the hull. Each painted
- * cell is a little palette-coloured square; empty cells are skipped. Drawn ~12px across so it reads at
- * tank scale without overpowering the stat-mods that sit above it.
+ * Render the player's drawn emblem (serialized N×N) as a small decal on the hull's rear plate. Each
+ * painted cell is a little palette-coloured square; empty cells are skipped. Offset off-centre so the
+ * turret base/barrel (drawn later) don't cover it.
  */
 const drawCustomEmblem = (ctx: CanvasRenderingContext2D, data: string): void => {
   const e = deserializeEmblem(data);
-  const span = 12; // decal width on the hull
-  const cell = span / EMBLEM_SIZE;
-  const o = -span / 2;
+  const cell = EMBLEM_SPAN / EMBLEM_SIZE;
+  const ox = EMBLEM_CX - EMBLEM_SPAN / 2;
+  const oy = EMBLEM_CY - EMBLEM_SPAN / 2;
   for (let y = 0; y < EMBLEM_SIZE; y++) {
     for (let x = 0; x < EMBLEM_SIZE; x++) {
       const key = emblemCellColorKey(e.cells[y]![x]!);
       if (!key) continue;
       ctx.fillStyle = PALETTE[key as PaletteKey] ?? PALETTE.ink;
-      ctx.fillRect(o + x * cell, o + y * cell, cell + 0.4, cell + 0.4);
+      ctx.fillRect(ox + x * cell, oy + y * cell, cell + 0.4, cell + 0.4);
     }
   }
 };
@@ -215,6 +222,8 @@ export const drawEmblem = (
     return;
   }
   ctx.save();
+  // offset onto the rear plate so the turret base/barrel (drawn later) don't cover the decal
+  ctx.translate(EMBLEM_CX, EMBLEM_CY);
   ctx.globalAlpha = 0.9;
   switch (id) {
     case 'emblem_star': {
@@ -267,111 +276,92 @@ export const drawEmblem = (
   ctx.restore();
 };
 
-// ───────────────────────────── Hat (headgear, boil-animated) ─────────────────────────────
+// ───────────────────── Muzzle attachment (end of the gun barrel, boil-animated) ─────────────────────
+
+/** The player barrel length — drawTank draws the barrel from centre out to x=BARREL_LEN. */
+export const BARREL_LEN = 20;
 
 /**
- * Draw the hat ON TOP of everything (hull-local space, after the hull outline). Idle-animated using
- * the boil frame clock — gentle motion that respects reduced-motion (the boil seed freezes upstream).
+ * Draw the equipped muzzle attachment at the END of the gun barrel. Called by drawTank in TURRET space
+ * (already translated to the tank centre + rotated by the turret angle), so local +x points down the
+ * barrel and the muzzle tip is at (BARREL_LEN, 0). Idle-animated via the boil clock; reduced-motion
+ * freezes the continuous motion. (The slot id stays `hat_*` — stable in saved loadouts — but it now
+ * renders as a barrel attachment, not headgear.)
  */
-export const drawHat = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
+export const drawMuzzle = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
   const id = slotId(loadout, CosmeticSlot.Hat);
   if (id === 'hat_none') return;
-  // a gentle idle bob shared by the perched hats. The boil seed is frozen under reduced-motion
-  // upstream; we additionally gate the *continuous* spin/bob on b.reduced so it sits still.
   const still = b.reduced;
-  const bob = still ? 0 : Math.sin(b.frame * 0.08) * 1.2;
+
+  ctx.save();
+  ctx.translate(BARREL_LEN, 0); // origin at the muzzle tip; +x = forward, out of the barrel
 
   switch (id) {
     case 'hat_party': {
-      ctx.save();
-      ctx.translate(0, -14 + bob);
-      ctx.fillStyle = PALETTE.margin;
+      // BAYONET — a little blade fixed to the muzzle
+      ctx.fillStyle = PALETTE.tape;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(0, -10);
-      ctx.lineTo(-6, 2);
-      ctx.lineTo(6, 2);
+      ctx.moveTo(0, -2.5);
+      ctx.lineTo(11, 0);
+      ctx.lineTo(0, 2.5);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 1.6;
-      wline(ctx, b, 0, -10, -6, 2, 1);
-      wline(ctx, b, 0, -10, 6, 2, 1);
-      wline(ctx, b, -6, 2, 6, 2, 1);
-      ctx.fillStyle = PALETTE.scorch;
-      ctx.beginPath();
-      ctx.arc(0, -10, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-      wcircle(ctx, b, 0, -10, 1.8, 0.6);
-      ctx.restore();
+      wline(ctx, b, 0, -2.5, 11, 0, 0.6);
+      wline(ctx, b, 0, 2.5, 11, 0, 0.6);
+      wline(ctx, b, -1, -3, -1, 3, 0.6); // collar where it clamps on
       break;
     }
     case 'hat_boat': {
-      // a folded paper boat rocking side to side
-      const rock = still ? 0 : Math.sin(b.frame * 0.06) * 0.18;
-      ctx.save();
-      ctx.translate(0, -13);
-      ctx.rotate(rock);
-      ctx.fillStyle = PALETTE.paper;
+      // PENNANT — a tiny paper flag on a pole, fluttering off the muzzle
+      const flap = still ? 0 : Math.sin(b.frame * 0.25) * 1.4;
       ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.4;
+      wline(ctx, b, 0, 0, 0, -10, 0.7); // pole
+      ctx.fillStyle = PALETTE.margin;
       ctx.beginPath();
-      ctx.moveTo(-8, 2);
-      ctx.lineTo(8, 2);
-      ctx.lineTo(5, -2);
-      ctx.lineTo(-5, -2);
+      ctx.moveTo(0, -10);
+      ctx.lineTo(9, -8 + flap);
+      ctx.lineTo(0, -6);
       ctx.closePath();
       ctx.fill();
-      wline(ctx, b, -8, 2, 8, 2, 1);
-      // the sail/fold peak
-      wline(ctx, b, 0, -2, 0, -9, 1);
-      wline(ctx, b, 0, -9, 5, -2, 1);
-      wline(ctx, b, 0, -9, -5, -2, 1);
-      ctx.restore();
+      wline(ctx, b, 0, -10, 9, -8 + flap, 0.6);
       break;
     }
     case 'hat_googly': {
-      // one big googly eye whose pupil wanders
-      ctx.save();
-      ctx.translate(0, -14 + bob);
+      // GOOGLY MUZZLE — a big eye stuck on the barrel end, pupil wandering
       ctx.fillStyle = PALETTE.paper;
       ctx.strokeStyle = PALETTE.ink;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.arc(3, 0, 5, 0, Math.PI * 2);
       ctx.fill();
-      wcircle(ctx, b, 0, 0, 5, 0.6);
-      const px = still ? 0 : Math.cos(b.frame * 0.05) * 1.8;
-      const py = still ? 1 : Math.sin(b.frame * 0.07) * 1.8;
+      wcircle(ctx, b, 3, 0, 5, 0.6);
+      const px = still ? 1 : Math.cos(b.frame * 0.05) * 1.8;
+      const py = still ? 0 : Math.sin(b.frame * 0.07) * 1.8;
       ctx.fillStyle = PALETTE.ink;
       ctx.beginPath();
-      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.arc(3 + px, py, 2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
       break;
     }
     case 'hat_propeller': {
-      // a beanie with a spinning propeller (prestige)
-      ctx.save();
-      ctx.translate(0, -12 + bob * 0.5);
-      // beanie cap
-      ctx.fillStyle = PALETTE.foe;
-      ctx.beginPath();
-      ctx.arc(0, 0, 5, Math.PI, 0);
-      ctx.fill();
+      // SPINNING MUZZLE BRAKE — a stubby brake body + whirling vanes on the barrel tip (prestige)
+      ctx.fillStyle = PALETTE.coal;
       ctx.strokeStyle = PALETTE.ink;
       ctx.lineWidth = 1.4;
-      wline(ctx, b, -5, 0, 5, 0, 0.8);
-      // stalk
-      wline(ctx, b, 0, 0, 0, -5, 0.8);
-      // spinning blades
-      const spin = still ? 0.4 : b.frame * 0.5;
-      ctx.translate(0, -5);
+      ctx.fillRect(0, -3, 6, 6);
+      wrect(ctx, b, 0, -3, 6, 6, 0.6);
+      const spin = still ? 0.5 : b.frame * 0.5;
+      ctx.save();
+      ctx.translate(7, 0);
       ctx.rotate(spin);
       ctx.strokeStyle = PALETTE.crimson;
       ctx.lineWidth = 2;
-      wline(ctx, b, -6, 0, 6, 0, 0.6);
+      wline(ctx, b, -5, 0, 5, 0, 0.6);
       ctx.strokeStyle = PALETTE.scorch;
-      wline(ctx, b, 0, -6, 0, 6, 0.6);
+      wline(ctx, b, 0, -5, 0, 5, 0.6);
       ctx.fillStyle = PALETTE.ink;
       ctx.beginPath();
       ctx.arc(0, 0, 1.2, 0, Math.PI * 2);
@@ -380,6 +370,7 @@ export const drawHat = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout
       break;
     }
   }
+  ctx.restore();
 };
 
 // ───────────────────────────── Defeat (death animation / card) ─────────────────────────────

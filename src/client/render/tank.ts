@@ -8,7 +8,7 @@ import { FoeKind, Stat, type Foe, type Player } from '../../shared/sim/types';
 import { clipSize, reloadFrames, SCORCH } from '../../shared/sim/constants';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
-import { drawCoat, drawEmblem, drawHat, inkColor, type Loadout } from './cosmetics';
+import { drawCoat, drawEmblem, drawMuzzle, inkColor, type Loadout } from './cosmetics';
 
 /**
  * Draw the "kid logic" doodle for each passive stat directly onto the hull (design §4: build =
@@ -127,13 +127,15 @@ export const drawTank = (
   wrect(ctx, b, -13, -10, 26, 20, 1.6);
   ctx.restore();
 
-  // turret (drawn in world space so it aims at the cursor independent of the hull) — ink colour
+  // turret (drawn in world space so it aims at the cursor independent of the hull) — ink colour.
+  // The MUZZLE attachment rides the barrel tip, so it's drawn here in the same turret-rotated frame.
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(turAng);
   ctx.strokeStyle = ink;
   ctx.lineWidth = 4;
   wline(ctx, b, 0, 0, 20, 0, 1.2);
+  drawMuzzle(ctx, b, loadout); // 5) muzzle attachment at the end of the barrel
   ctx.restore();
 
   // turret base — ink-coloured cap
@@ -144,13 +146,6 @@ export const drawTank = (
   ctx.fill();
   ctx.strokeStyle = ink;
   wcircle(ctx, b, x, y, 7, 1);
-
-  // 5) HAT — last, on top of everything (hull-local space), idle-animated via the boil clock
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(bodyAng);
-  drawHat(ctx, b, loadout);
-  ctx.restore();
 };
 
 /**
