@@ -109,9 +109,7 @@ export const drawTank = (
 
   // 1) base COAT — fills the hull body
   drawCoat(ctx, b, loadout);
-  // 2) EMBLEM decal — on the rear plate (clear of the centre gun mount), under the stat-mods (locked order)
-  drawEmblem(ctx, b, loadout, emblemData);
-  // 3) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of cosmetics so they
+  // 2) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of the coat so they
   //    can never be confused with a bought look (they keep their own look/feedback).
   drawStatDoodles(ctx, b, stats);
   // crumple scribbles as it takes damage (functional damage feedback, above cosmetics)
@@ -146,6 +144,15 @@ export const drawTank = (
   ctx.fill();
   ctx.strokeStyle = ink;
   wcircle(ctx, b, x, y, 7, 1);
+
+  // EMBLEM decal — painted ON TOP of the turret mount, centred + sized to the cap, so it reads like a
+  // turret-top marking and is never hidden. Hull-rotated; drawn last (the mount is structural, not a
+  // stat-mod, so this doesn't break "stat-doodles read above cosmetics").
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(bodyAng);
+  drawEmblem(ctx, b, loadout, emblemData);
+  ctx.restore();
 };
 
 /**

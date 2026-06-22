@@ -178,17 +178,15 @@ const drawStar = (ctx: CanvasRenderingContext2D, r: number): void => {
   ctx.closePath();
 };
 
-// The emblem decal sits on the REAR plate of the hull, clear of the centre turret base (r=7) + barrel.
-// Hull is -13..13 x, -10..10 y; the rear clear strip is roughly x ∈ [-13, -6]. drawTank now paints the
-// emblem LAST (on top of the base) so even slight overlap can't hide it.
-const EMBLEM_CX = -9;
+// The emblem is painted ON TOP of the turret mount (a r=7 ink disc at the hull centre), sized to sit
+// on the cap. drawTank draws it last, centred at (0,0), so it reads like a turret-top marking.
+const EMBLEM_CX = 0;
 const EMBLEM_CY = 0;
-const EMBLEM_SPAN = 9;
+const EMBLEM_SPAN = 11;
 
 /**
- * Render the player's drawn emblem (serialized N×N) as a small decal on the hull's rear plate. Each
- * painted cell is a little palette-coloured square; empty cells are skipped. Offset off-centre so the
- * turret base/barrel (drawn later) don't cover it.
+ * Render the player's drawn emblem (serialized N×N) as a small decal on the turret mount. Each painted
+ * cell is a little palette-coloured square; empty cells are skipped. Centred + sized to the cap.
  */
 const drawCustomEmblem = (ctx: CanvasRenderingContext2D, data: string): void => {
   const e = deserializeEmblem(data);
@@ -206,8 +204,8 @@ const drawCustomEmblem = (ctx: CanvasRenderingContext2D, data: string): void => 
 };
 
 /**
- * Draw the emblem decal on the hull (hull-local space). Drawn AFTER the coat, BEFORE the stat-mods.
- * `emblemData` is the player's drawn emblem string (used only when the equipped emblem is the custom one).
+ * Draw the emblem decal centred on the turret mount (hull-local space; drawTank calls this last, on top
+ * of the cap). `emblemData` is the player's drawn emblem (used only when the custom emblem is equipped).
  */
 export const drawEmblem = (
   ctx: CanvasRenderingContext2D,
@@ -222,10 +220,10 @@ export const drawEmblem = (
     return;
   }
   ctx.save();
-  // offset onto the rear plate (clear of the centre gun mount) and scale to fit that narrow strip
+  // centred on the turret mount; scale the preset glyphs to sit neatly on the cap (EMBLEM_CX/CY = 0)
   ctx.translate(EMBLEM_CX, EMBLEM_CY);
-  ctx.scale(0.78, 0.78);
-  ctx.globalAlpha = 0.9;
+  ctx.scale(0.85, 0.85);
+  ctx.globalAlpha = 0.95;
   switch (id) {
     case 'emblem_star': {
       ctx.fillStyle = PALETTE.scorch;
