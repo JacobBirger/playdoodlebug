@@ -179,6 +179,23 @@ Shipped, gate green (type-check / eslint / 132 tests / build):
   across sessions; the real Redis path; the re-sim runs within Devvit's server time budget for a long
   run. These can't be exercised in a local build.
 
+## Phase 2 — DONE (wallet, shop, purchase pipeline) ✅
+Gate green (type-check / eslint / 137 tests / build):
+- **Shared catalog** `shared/cosmetics.ts` — 5 slots (Ink/Coat/Hat/Emblem/Defeat), STABLE append-only
+  ids, each slot a free default (price 0, implicitly owned) + one cheap buyable to prove the pipeline.
+  `cosmetics.test.ts` (5) guards the contract (unique ids, one default + one buyable per slot).
+- **Shop wire types** in `shared/ink.ts` (`ShopView`, `BuyResult`, `EquipResult`).
+- **Server** `server/core/cosmetics.ts` — `ink:owned:{username}` + `ink:loadout:{username}` hashes.
+  `buyCosmetic` claims ownership atomically (`hSetNX`) THEN debits (`incrBy(-price)`, refund + release
+  on overdraw) — race-safe, no double-charge. `equipCosmetic` validates slot + ownership. `getShop`
+  returns balance+owned+loadout, filling unset slots with defaults.
+- **tRPC** `ink.shop` / `ink.buy` / `ink.equip` (all re-validate server-side; client sends only ids).
+- **Client** `Shop.tsx` — the "stationery stall" overlay (doodle voice, taped-paper card, per-slot
+  rows) off the hub menu + a corner button. Optimistic buy/equip reconciled to server responses.
+- **Done-criteria met:** earn ink → buy an item → equip it → persists (server-authoritative). Cosmetics
+  don't render on the tank yet — that's Phase 3.
+- ⚠️ Live-only: actual Redis persistence across sessions needs the test subreddit.
+
 ## 7. Decisions log (owner-answered 2026-06-22)
 - **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
   (see §8): the run's **input stream must be captured client-side and transmitted**, because the server

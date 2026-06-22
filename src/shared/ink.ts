@@ -1,7 +1,8 @@
 /**
- * Shared Ink-Ammo wire types used by both client and server. Keeps the bank/wallet contract in one
- * place so the tRPC input schema and the client caller agree. (Catalog/shop types arrive in Phase 2.)
+ * Shared Ink-Ammo wire types used by both client and server. Keeps the bank/wallet/shop contract in
+ * one place so the tRPC input schema and the client caller agree. (Catalog lives in cosmetics.ts.)
  */
+import type { CosmeticSlotId } from './cosmetics';
 
 /** A community-room pool entry the client played with, replayed verbatim on the server (Daily only). */
 export type ReplayPoolRoom = { author: string; data: string };
@@ -22,3 +23,23 @@ export type BankRunResult =
 
 /** A player's wallet read. */
 export type WalletView = { balance: number };
+
+// ───────────────────────────── shop (Phase 2) ─────────────────────────────
+
+/** The shop snapshot the client renders: balance + what the player owns + what's equipped. (The
+ * catalog itself is shared code, so it isn't sent over the wire.) */
+export type ShopView = {
+  balance: number;
+  /** cosmetic ids the player has bought (free defaults are implicitly owned, not listed here) */
+  owned: string[];
+  /** equipped item id per slot */
+  loadout: Record<CosmeticSlotId, string>;
+};
+
+export type BuyResult =
+  | { ok: true; balance: number; owned: string[]; alreadyOwned: boolean }
+  | { ok: false; reason: string };
+
+export type EquipResult =
+  | { ok: true; loadout: Record<CosmeticSlotId, string> }
+  | { ok: false; reason: string };

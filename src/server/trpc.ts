@@ -8,8 +8,10 @@ import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { getRecentTanks, recordTank } from './core/gallery';
 import { bankRun, getWallet } from './core/ink';
+import { buyCosmetic, equipCosmetic, getShop } from './core/cosmetics';
 import { dateKey, seedForDate } from '../shared/daily';
 import { MAX_REPLAY_FRAMES } from '../shared/sim/replay';
+import { COSMETIC_SLOTS, type CosmeticSlotId } from '../shared/cosmetics';
 import { z } from 'zod';
 
 /**
@@ -181,6 +183,29 @@ export const appRouter = t.router({
         const username = await reddit.getCurrentUsername();
         if (!username) return { ok: false as const, reason: 'sign in to bank ink' };
         return await bankRun(username, input.replay, input.pool);
+      }),
+
+    /** The stationery-stall shop snapshot: balance + owned + equipped loadout. */
+    shop: publicProcedure.query(async () => {
+      const username = await reddit.getCurrentUsername();
+      if (!username) return null; // signed-out: the UI shows a sign-in prompt
+      return await getShop(username);
+    }),
+
+    /** Buy a cosmetic (server validates ink + ownership, debits atomically). */
+    buy: publicProcedure.input(z.object({ id: z.string().max(48) })).mutation(async ({ input }) => {
+      const username = await reddit.getCurrentUsername();
+      if (!username) return { ok: false as const, reason: 'sign in to shop' };
+      return await buyCosmetic(username, input.id);
+    }),
+
+    /** Equip an owned cosmetic into its slot (server validates ownership + slot). */
+    equip: publicProcedure
+      .input(z.object({ slot: z.enum(COSMETIC_SLOTS as [string, ...string[]]), id: z.string().max(48) }))
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'sign in to equip' };
+        return await equipCosmetic(username, input.slot as CosmeticSlotId, input.id);
       }),
   }),
 });

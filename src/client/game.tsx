@@ -6,6 +6,7 @@ import { boot, type GameHandle } from './boot';
 import { trpc } from './trpc';
 import { RoomEditor } from './RoomEditor';
 import { RoomGallery } from './RoomGallery';
+import { Shop } from './Shop';
 import type { RunScore } from '../shared/sim/score';
 import { shareLine } from '../shared/sim/score';
 import { Mode, type ModeId } from '../shared/sim/types';
@@ -26,6 +27,7 @@ export const App = () => {
   const [inkEarned, setInkEarned] = useState<{ earned: number; balance: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   // null = the mode menu is up (no game booted yet); otherwise the chosen game mode is running
   const [mode, setMode] = useState<ModeId | null>(null);
@@ -163,6 +165,9 @@ export const App = () => {
         >
           {muted ? '🔇' : '🔊'}
         </button>
+        <button className="draw-room-btn" onClick={() => setShopOpen(true)}>
+          ✒ stall
+        </button>
         <button className="draw-room-btn" onClick={() => setGallery(true)}>
           ▦ gallery
         </button>
@@ -192,6 +197,7 @@ export const App = () => {
             setMyRank(null);
             setMode(m);
           }}
+          onShop={() => setShopOpen(true)}
         />
       )}
       {result && (
@@ -220,11 +226,12 @@ export const App = () => {
         />
       )}
       {gallery && <RoomGallery onClose={() => setGallery(false)} />}
+      {shopOpen && <Shop onClose={() => setShopOpen(false)} />}
     </div>
   );
 };
 
-const ModeMenu = ({ onPick }: { onPick: (m: ModeId) => void }) => (
+const ModeMenu = ({ onPick, onShop }: { onPick: (m: ModeId) => void; onShop: () => void }) => (
   <div className="overlay" role="dialog" aria-label="choose a mode">
     <div className="overlay-card menu-card">
       <h2 className="overlay-title">DOODLEBUG</h2>
@@ -243,6 +250,9 @@ const ModeMenu = ({ onPick }: { onPick: (m: ModeId) => void }) => (
           </span>
         </button>
       </div>
+      <button className="menu-stall" onClick={onShop}>
+        ✒ visit the stationery stall — spend your ink
+      </button>
     </div>
   </div>
 );
