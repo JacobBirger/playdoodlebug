@@ -120,6 +120,8 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   let prevSnap: JuiceSnapshot = snapshot(game.state);
   // the equipped cosmetic loadout (presentation-only); updatable live via the handle
   let loadout: Loadout | undefined = opts.loadout;
+  // boil frame at which the player died — drives the Defeat animation timer (presentation-only)
+  let deathBoilFrame: number | null = null;
 
   let raf = 0;
   let running = true;
@@ -179,9 +181,12 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
             replayInputs
           )
         : '';
+      // start the Defeat animation timer at the death spot (deaths only; a win isn't a defeat)
+      if (phase === Phase.Dead) deathBoilFrame = boil.frame;
       opts.onRunEnd?.(computeScore(game.state, phase === Phase.Won), replay);
     } else if (runEnded && phase === Phase.Playing) {
       runEnded = false; // a restart began a fresh run
+      deathBoilFrame = null;
       resetReplay();
       opts.onRunStart?.();
     }
@@ -196,6 +201,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
       started: input.started(),
       suppressEndText: true,
       loadout,
+      deathT: deathBoilFrame == null ? null : boil.frame - deathBoilFrame,
     });
     ctx.restore();
 

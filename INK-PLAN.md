@@ -213,6 +213,23 @@ Gate green (type-check / eslint / 140 tests / build):
   on a hatched coat they can blend. Stat-mods draw on top so they still show, but the verify pass should
   eyeball contrast (and maybe give stat-doodles a halo/reserved-zone clear). Flagged, not yet tuned.
 
+## Phase 4 — DONE (content) ✅
+Gate green (type-check / eslint / 141 tests / build):
+- **Catalog filled** (append-only) across the price ladder: Ink pens (navy/red/green/orange/charcoal),
+  Coats (bare/crosshatch/math-homework/graph-camo/plaid/coffee-stain), Hats (bare/party/paper-boat/
+  googly-eye/propeller-cap), Emblems (none/star/skull/heart/check), Defeat (crumple/smudge/burn/ink-
+  spill/foil-star chase @2500).
+- **Renderers** in `cosmetics.ts`: every coat pattern, every emblem, and the hats are **boil-idle-
+  animated** (boat rocks, googly pupil wanders, propeller spins) — all gated on `b.reduced` for
+  reduced-motion. New ink colours wired through `inkColor`/`inkShotColor`.
+- **Defeat animations** are real: `drawDefeat(ctx,b,loadout,x,y,t)` plays at the death spot (smudge/
+  burn/ink-spill/crumple/foil-star), driven by a presentation-only death timer tracked in `boot.ts`
+  (`deathT` via `SceneFlags`). This same renderer is the **defeat card** Phase 6 will surface.
+- **Shop previews:** each catalog item shows a live mini-tank (or looping defeat) preview, so content
+  is verifiable right in the stall.
+- **Projectile safety held across the bigger catalog:** the green felt-tip colours the hull green but
+  its tracer stays a safe non-green; a test sweeps EVERY ink to prove no tracer is enemy-green.
+
 ## 7. Decisions log (owner-answered 2026-06-22)
 - **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
   (see §8): the run's **input stream must be captured client-side and transmitted**, because the server

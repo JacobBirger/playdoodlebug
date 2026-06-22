@@ -6,17 +6,59 @@
  * All ink/ownership is server-authoritative: this UI optimistically reflects a buy/equip then reconciles
  * with the server's returned snapshot. It never decides a price or grants an item itself.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trpc } from './trpc';
 import {
   COSMETICS,
   COSMETIC_SLOTS,
+  CosmeticSlot,
   cosmeticById,
   defaultForSlot,
+  defaultLoadout,
   type Cosmetic,
   type CosmeticSlotId,
 } from '../shared/cosmetics';
 import type { ShopView } from '../shared/ink';
+import { makeBoil, tickBoil } from './render/doodle';
+import { drawTank } from './render/tank';
+import { drawDefeat, DEFEAT_FRAMES, type Loadout } from './render/cosmetics';
+
+/**
+ * A tiny animated preview of one cosmetic: a mini tank with just that item equipped over the defaults.
+ * Defeat items loop their death animation so the shopper sees what they're buying. Reuses the real
+ * render fns so the preview matches in-game exactly.
+ */
+const CosmeticPreview = ({ item }: { item: Cosmetic }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const reduced =
+      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const boil = makeBoil(reduced);
+    const lo: Loadout = { ...defaultLoadout(), [item.slot]: item.id };
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    let raf = 0;
+    let t = 0;
+    const frame = (): void => {
+      tickBoil(boil);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (item.slot === CosmeticSlot.Defeat) {
+        // loop the defeat animation so it's legible in the shop
+        t = (t + 1) % (DEFEAT_FRAMES + 30);
+        drawDefeat(ctx, boil, lo, cx, cy, t);
+      } else {
+        drawTank(ctx, boil, cx, cy, 0, -Math.PI / 2, lo, 0, [0, 0, 0, 0, 0, 0, 0]);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [item.id, item.slot]);
+  return <canvas ref={ref} width={56} height={56} className="shop-preview" aria-hidden />;
+};
 
 const SLOT_LABEL: Record<CosmeticSlotId, string> = {
   ink: 'Ink',
@@ -121,7 +163,10 @@ export const Shop = ({ onClose }: { onClose: () => void }) => {
                     const isDefault = item.id === defaultForSlot(slot);
                     return (
                       <div key={item.id} className={`shop-item ${isOn ? 'on' : ''}`}>
-                        <div className="shop-item-name">{item.name}</div>
+                        <div className="shop-item-top">
+                          <CosmeticPreview item={item} />
+                          <div className="shop-item-name">{item.name}</div>
+                        </div>
                         <div className="shop-item-blurb">{item.blurb}</div>
                         <div className="shop-item-foot">
                           {isOwned ? (

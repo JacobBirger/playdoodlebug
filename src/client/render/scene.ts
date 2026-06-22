@@ -10,7 +10,7 @@ import { Phase, PenId } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank, drawTankAmmo, drawTankFuel } from './tank';
-import { inkShotColor, type Loadout } from './cosmetics';
+import { drawDefeat, inkShotColor, type Loadout } from './cosmetics';
 import { drawBoss } from './boss';
 import {
   drawHUD,
@@ -45,6 +45,9 @@ export type SceneFlags = {
   /** the player's equipped cosmetic loadout (presentation-only; never touches the sim). Absent ⇒
    * everything renders with its free defaults. */
   loadout?: Loadout | undefined;
+  /** frames since the player died (drives the Defeat animation at the death spot), or null if alive.
+   * Presentation-only — tracked by the boot loop, not the sim. */
+  deathT?: number | null;
 };
 
 export const renderScene = (
@@ -196,6 +199,9 @@ export const renderScene = (
       // SCORCH fuel meter floated above the tank
       else if (s.player.gun === PenId.Scorch) drawTankFuel(ctx, s.player, s.player.x, s.player.y);
     }
+  } else if (flags.deathT != null) {
+    // the player is down — play the equipped Defeat animation at the death spot (also their card)
+    drawDefeat(ctx, b, flags.loadout, s.player.x, s.player.y, flags.deathT);
   }
 
   drawHUD(ctx, b, s);

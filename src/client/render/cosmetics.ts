@@ -18,7 +18,7 @@ import {
   type CosmeticSlotId,
 } from '../../shared/cosmetics';
 import type { Boil } from './doodle';
-import { wcircle, wline } from './doodle';
+import { wcircle, wline, wrect } from './doodle';
 
 /** A presentation-only loadout map (slot → cosmetic id). */
 export type Loadout = Record<CosmeticSlotId, string>;
@@ -36,6 +36,12 @@ export const inkColor = (loadout: Loadout | undefined): string => {
   switch (slotId(loadout, CosmeticSlot.Ink)) {
     case 'ink_crimson':
       return PALETTE.crimson;
+    case 'ink_forest':
+      return PALETTE.foe;
+    case 'ink_scorch':
+      return PALETTE.scorch;
+    case 'ink_coal':
+      return PALETTE.coal;
     case 'ink_navy':
     default:
       return PALETTE.ink;
@@ -49,13 +55,24 @@ export const inkColor = (loadout: Loadout | undefined): string => {
  * make incoming fire harder to read (the projectile-safety rule, design §D.1).
  */
 export const inkShotColor = (loadout: Loadout | undefined): string => {
-  switch (slotId(loadout, CosmeticSlot.Ink)) {
-    case 'ink_crimson':
-      return PALETTE.crimson;
-    case 'ink_navy':
-    default:
-      return PALETTE.graphite; // the original pencil tracer colour
-  }
+  const c: string = (() => {
+    switch (slotId(loadout, CosmeticSlot.Ink)) {
+      case 'ink_crimson':
+        return PALETTE.crimson;
+      case 'ink_scorch':
+        return PALETTE.scorch;
+      case 'ink_coal':
+        return PALETTE.coal;
+      // 'ink_forest' deliberately falls through: its hull is army-green, but tinting the player's
+      // TRACER green would collide with enemy fire (PALETTE.foe) — so its shots stay the safe default.
+      case 'ink_navy':
+      default:
+        return PALETTE.graphite; // the original pencil tracer colour
+    }
+  })();
+  // hard safety guarantee: the player tracer can NEVER be the enemy-bullet colour, whatever future ink
+  // is added. (Today no case returns foe, so this is belt-and-braces for the projectile-safety rule.)
+  return c === (PALETTE.foe as string) ? PALETTE.graphite : c;
 };
 
 // ───────────────────────────── Coat (body fill) ─────────────────────────────
@@ -64,67 +81,157 @@ export const inkShotColor = (loadout: Loadout | undefined): string => {
  * Fill the hull rect (-13,-10,26,20 in hull-local space) according to the equipped Coat. Called with
  * the context already translated+rotated into hull space. Drawn BEFORE the emblem + stat-mods.
  */
+const HX = -13;
+const HY = -10;
+const HW = 26;
+const HH = 20;
+
 export const drawCoat = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
   const id = slotId(loadout, CosmeticSlot.Coat);
-  const x = -13;
-  const y = -10;
-  const w = 26;
-  const h = 20;
-  if (id === 'coat_hatch') {
-    // bare-paper base, then pencil crosshatch shading
-    ctx.fillStyle = PALETTE.paper;
-    ctx.fillRect(x, y, w, h);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    ctx.strokeStyle = PALETTE.graphite;
-    ctx.globalAlpha = 0.5;
-    ctx.lineWidth = 1;
-    for (let d = -h; d < w; d += 4) {
-      wline(ctx, b, x + d, y, x + d + h, y + h, 0.6); // diagonal one way
-      wline(ctx, b, x + d + h, y, x + d, y + h, 0.6); // and the other → crosshatch
+
+  // every coat starts from bare paper, then layers a pattern clipped to the hull rect
+  ctx.fillStyle = PALETTE.paper;
+  ctx.fillRect(HX, HY, HW, HH);
+  if (id === 'coat_blank') return; // default: bare notebook paper
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(HX, HY, HW, HH);
+  ctx.clip();
+
+  switch (id) {
+    case 'coat_hatch': {
+      ctx.strokeStyle = PALETTE.graphite;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 1;
+      for (let d = -HH; d < HW; d += 4) {
+        wline(ctx, b, HX + d, HY, HX + d + HH, HY + HH, 0.6);
+        wline(ctx, b, HX + d + HH, HY, HX + d, HY + HH, 0.6);
+      }
+      break;
     }
-    ctx.restore();
-    ctx.globalAlpha = 1;
-  } else {
-    // 'coat_blank' (default): bare notebook paper
-    ctx.fillStyle = PALETTE.paper;
-    ctx.fillRect(x, y, w, h);
+    case 'coat_homework': {
+      // faint blue rule lines + scratched-in division sums
+      ctx.strokeStyle = PALETTE.grid;
+      ctx.lineWidth = 1;
+      for (let yy = HY + 4; yy < HY + HH; yy += 5) wline(ctx, b, HX, yy, HX + HW, yy, 0.5);
+      ctx.strokeStyle = PALETTE.graphite;
+      ctx.globalAlpha = 0.7;
+      wline(ctx, b, HX + 3, HY + 6, HX + 9, HY + 6, 0.6); // a "minus"
+      wline(ctx, b, HX + 14, HY + 4, HX + 14, HY + 12, 0.6); // a long-division bracket
+      wline(ctx, b, HX + 14, HY + 4, HX + 22, HY + 4, 0.6);
+      break;
+    }
+    case 'coat_graphcamo': {
+      // bolder graph squares so it blends into the page (camo on graph paper)
+      ctx.strokeStyle = PALETTE.gridStrong;
+      ctx.globalAlpha = 0.8;
+      ctx.lineWidth = 1;
+      for (let xx = HX; xx <= HX + HW; xx += 5) wline(ctx, b, xx, HY, xx, HY + HH, 0.4);
+      for (let yy = HY; yy <= HY + HH; yy += 5) wline(ctx, b, HX, yy, HX + HW, yy, 0.4);
+      break;
+    }
+    case 'coat_plaid': {
+      // warm criss-cross bands (flannel)
+      ctx.strokeStyle = PALETTE.crimson;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2.4;
+      for (let xx = HX + 2; xx < HX + HW; xx += 7) wline(ctx, b, xx, HY, xx, HY + HH, 0.5);
+      for (let yy = HY + 2; yy < HY + HH; yy += 7) wline(ctx, b, HX, yy, HX + HW, yy, 0.5);
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.globalAlpha = 0.3;
+      ctx.lineWidth = 1;
+      for (let xx = HX + 5; xx < HX + HW; xx += 7) wline(ctx, b, xx, HY, xx, HY + HH, 0.4);
+      break;
+    }
+    case 'coat_coffee': {
+      // a brown ring stain across the hull (battle-worn)
+      ctx.strokeStyle = PALETTE.boardLine;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2.2;
+      wcircle(ctx, b, 2, 1, 8, 1.4);
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = PALETTE.board;
+      ctx.beginPath();
+      ctx.arc(2, 1, 8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
   }
+  ctx.globalAlpha = 1;
+  ctx.restore();
 };
 
 // ───────────────────────────── Emblem (hull insignia) ─────────────────────────────
 
+const drawStar = (ctx: CanvasRenderingContext2D, r: number): void => {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 === 0 ? r : r * 0.43;
+    const px = Math.cos(ang) * rr;
+    const py = Math.sin(ang) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+};
+
 /** Draw the emblem decal on the hull (hull-local space). Drawn AFTER the coat, BEFORE the stat-mods. */
 export const drawEmblem = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
   const id = slotId(loadout, CosmeticSlot.Emblem);
-  if (id === 'emblem_star') {
-    // a little gold(-ish, palette-legal) five-point star centred on the hull
-    ctx.save();
-    ctx.strokeStyle = PALETTE.scorch;
-    ctx.fillStyle = PALETTE.scorch;
-    ctx.lineWidth = 1.4;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
-      const r = i % 2 === 0 ? 6 : 2.6;
-      const px = Math.cos(ang) * r;
-      const py = Math.sin(ang) * r;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+  if (id === 'emblem_none') return;
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  switch (id) {
+    case 'emblem_star': {
+      ctx.fillStyle = PALETTE.scorch;
+      drawStar(ctx, 6);
+      ctx.fill();
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1;
+      wcircle(ctx, b, 0, 0, 7, 0.5);
+      break;
     }
-    ctx.closePath();
-    ctx.fill();
-    // a faint hand-drawn boil outline ring so the decal reads as inked-on, not a sticker
-    ctx.globalAlpha = 0.7;
-    ctx.lineWidth = 1;
-    wcircle(ctx, b, 0, 0, 7, 0.5);
-    ctx.globalAlpha = 1;
-    ctx.restore();
+    case 'emblem_skull': {
+      // a scribbled jolly roger — round skull + two crossed bones
+      ctx.fillStyle = PALETTE.paper;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, -1, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      wcircle(ctx, b, 0, -1, 4.5, 0.6);
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(-1.6, -1.5, 1, 0, Math.PI * 2);
+      ctx.arc(1.6, -1.5, 1, 0, Math.PI * 2);
+      ctx.fill();
+      wline(ctx, b, -5, 5, 5, 7, 0.7); // crossed bones
+      wline(ctx, b, -5, 7, 5, 5, 0.7);
+      break;
+    }
+    case 'emblem_heart': {
+      ctx.fillStyle = PALETTE.margin;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.bezierCurveTo(-7, -3, -3, -7, 0, -2);
+      ctx.bezierCurveTo(3, -7, 7, -3, 0, 4);
+      ctx.fill();
+      break;
+    }
+    case 'emblem_check': {
+      // a big red teacher's check-mark
+      ctx.strokeStyle = PALETTE.margin;
+      ctx.lineWidth = 2.4;
+      wline(ctx, b, -5, 0, -1, 5, 0.8);
+      wline(ctx, b, -1, 5, 6, -5, 0.8);
+      break;
+    }
   }
-  // 'emblem_none' (default): nothing
+  ctx.globalAlpha = 1;
+  ctx.restore();
 };
 
 // ───────────────────────────── Hat (headgear, boil-animated) ─────────────────────────────
@@ -135,30 +242,232 @@ export const drawEmblem = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Load
  */
 export const drawHat = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
   const id = slotId(loadout, CosmeticSlot.Hat);
-  if (id === 'hat_party') {
-    // a doodled party cone perched above the hull, bobbing a touch each frame
-    const bob = Math.sin(b.frame * 0.08) * 1.2;
-    ctx.save();
-    ctx.translate(0, -14 + bob);
-    ctx.fillStyle = PALETTE.margin;
-    ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(-6, 2);
-    ctx.lineTo(6, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 1.6;
-    wline(ctx, b, 0, -10, -6, 2, 1);
-    wline(ctx, b, 0, -10, 6, 2, 1);
-    wline(ctx, b, -6, 2, 6, 2, 1);
-    // pom-pom on top
-    ctx.fillStyle = PALETTE.scorch;
-    ctx.beginPath();
-    ctx.arc(0, -10, 1.6, 0, Math.PI * 2);
-    ctx.fill();
-    wcircle(ctx, b, 0, -10, 1.8, 0.6);
-    ctx.restore();
+  if (id === 'hat_none') return;
+  // a gentle idle bob shared by the perched hats. The boil seed is frozen under reduced-motion
+  // upstream; we additionally gate the *continuous* spin/bob on b.reduced so it sits still.
+  const still = b.reduced;
+  const bob = still ? 0 : Math.sin(b.frame * 0.08) * 1.2;
+
+  switch (id) {
+    case 'hat_party': {
+      ctx.save();
+      ctx.translate(0, -14 + bob);
+      ctx.fillStyle = PALETTE.margin;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(-6, 2);
+      ctx.lineTo(6, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.6;
+      wline(ctx, b, 0, -10, -6, 2, 1);
+      wline(ctx, b, 0, -10, 6, 2, 1);
+      wline(ctx, b, -6, 2, 6, 2, 1);
+      ctx.fillStyle = PALETTE.scorch;
+      ctx.beginPath();
+      ctx.arc(0, -10, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      wcircle(ctx, b, 0, -10, 1.8, 0.6);
+      ctx.restore();
+      break;
+    }
+    case 'hat_boat': {
+      // a folded paper boat rocking side to side
+      const rock = still ? 0 : Math.sin(b.frame * 0.06) * 0.18;
+      ctx.save();
+      ctx.translate(0, -13);
+      ctx.rotate(rock);
+      ctx.fillStyle = PALETTE.paper;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-8, 2);
+      ctx.lineTo(8, 2);
+      ctx.lineTo(5, -2);
+      ctx.lineTo(-5, -2);
+      ctx.closePath();
+      ctx.fill();
+      wline(ctx, b, -8, 2, 8, 2, 1);
+      // the sail/fold peak
+      wline(ctx, b, 0, -2, 0, -9, 1);
+      wline(ctx, b, 0, -9, 5, -2, 1);
+      wline(ctx, b, 0, -9, -5, -2, 1);
+      ctx.restore();
+      break;
+    }
+    case 'hat_googly': {
+      // one big googly eye whose pupil wanders
+      ctx.save();
+      ctx.translate(0, -14 + bob);
+      ctx.fillStyle = PALETTE.paper;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      wcircle(ctx, b, 0, 0, 5, 0.6);
+      const px = still ? 0 : Math.cos(b.frame * 0.05) * 1.8;
+      const py = still ? 1 : Math.sin(b.frame * 0.07) * 1.8;
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'hat_propeller': {
+      // a beanie with a spinning propeller (prestige)
+      ctx.save();
+      ctx.translate(0, -12 + bob * 0.5);
+      // beanie cap
+      ctx.fillStyle = PALETTE.foe;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, Math.PI, 0);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.4;
+      wline(ctx, b, -5, 0, 5, 0, 0.8);
+      // stalk
+      wline(ctx, b, 0, 0, 0, -5, 0.8);
+      // spinning blades
+      const spin = still ? 0.4 : b.frame * 0.5;
+      ctx.translate(0, -5);
+      ctx.rotate(spin);
+      ctx.strokeStyle = PALETTE.crimson;
+      ctx.lineWidth = 2;
+      wline(ctx, b, -6, 0, 6, 0, 0.6);
+      ctx.strokeStyle = PALETTE.scorch;
+      wline(ctx, b, 0, -6, 0, 6, 0.6);
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
   }
-  // 'hat_none' (default): nothing
+};
+
+// ───────────────────────────── Defeat (death animation / card) ─────────────────────────────
+
+/** How many frames a defeat animation plays at the death spot before settling. */
+export const DEFEAT_FRAMES = 54;
+
+/**
+ * Draw the equipped Defeat animation at the player's death spot. `t` is frames since death (0..);
+ * progress p = t/DEFEAT_FRAMES eases 0→1. Whatever a player equips here is also their "defeat card"
+ * shown to the community (Phase 6). Reduced-motion renders the END pose immediately (p=1, no motion).
+ */
+export const drawDefeat = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  loadout: Loadout | undefined,
+  x: number,
+  y: number,
+  t: number
+): void => {
+  const id = slotId(loadout, CosmeticSlot.Defeat);
+  const p = b.reduced ? 1 : Math.max(0, Math.min(1, t / DEFEAT_FRAMES));
+  const ink = inkColor(loadout);
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  switch (id) {
+    case 'defeat_smudge': {
+      // the tank gets rubbed out: a grey eraser smear grows and the hull fades under it
+      ctx.globalAlpha = 1 - p;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      wrect(ctx, b, -13, -10, 26, 20, 1.6);
+      ctx.globalAlpha = p * 0.85;
+      ctx.fillStyle = '#7d6f6a';
+      for (let i = 0; i < 5; i++) {
+        const sx = -14 + i * 6;
+        ctx.beginPath();
+        ctx.ellipse(sx + p * 4, 0, 7 * p + 2, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'defeat_ignite': {
+      // go up in a little doodle of flame
+      ctx.globalAlpha = 1 - p * 0.9;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      wrect(ctx, b, -13, -10, 26, 20, 1.6);
+      ctx.globalAlpha = 1;
+      const flames = 7;
+      for (let i = 0; i < flames; i++) {
+        const fx = -12 + i * 4;
+        const rise = p * 22;
+        const fy = -rise - (b.reduced ? 0 : Math.sin(b.frame * 0.3 + i) * 3);
+        ctx.fillStyle = i % 2 === 0 ? PALETTE.scorch : PALETTE.margin;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 4 * (1 - p) + 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'defeat_inkblot': {
+      // dissolve into a spreading ink blot
+      ctx.globalAlpha = 1 - p;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      wrect(ctx, b, -13, -10, 26, 20, 1.6);
+      ctx.globalAlpha = Math.min(0.85, p);
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6 + p * 26, 0, Math.PI * 2);
+      ctx.fill();
+      // a few droplets flung out
+      ctx.globalAlpha = 1 - p;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const d = p * 30;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * d, Math.sin(a) * d, 3 * (1 - p) + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'defeat_goldcrumple':
+    case 'defeat_crumple':
+    default: {
+      // the hull crumples inward (scale down + extra crumple scribbles), the default send-off.
+      const s = 1 - p * 0.7;
+      ctx.save();
+      ctx.scale(s, s);
+      ctx.rotate((b.reduced ? 0 : Math.sin(b.frame * 0.4)) * p * 0.3);
+      ctx.globalAlpha = 1 - p * 0.5;
+      ctx.fillStyle = PALETTE.paper;
+      ctx.fillRect(-13, -10, 26, 20);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      wrect(ctx, b, -13, -10, 26, 20, 1.8);
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 6; i++) {
+        wline(ctx, b, -12 + i * 3, -9 + i * 2, 12 - i * 2, 9 - i, 2.6);
+      }
+      ctx.restore();
+      // the chase item rains foil stars as it crumples
+      if (id === 'defeat_goldcrumple') {
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * Math.PI * 2;
+          const d = p * 34;
+          ctx.save();
+          ctx.translate(Math.cos(a) * d, Math.sin(a) * d - p * 6);
+          ctx.globalAlpha = 1 - p;
+          ctx.fillStyle = i % 2 === 0 ? PALETTE.scorch : PALETTE.margin;
+          drawStar(ctx, 3);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      break;
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
 };
