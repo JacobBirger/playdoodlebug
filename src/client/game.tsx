@@ -7,6 +7,8 @@ import { trpc } from './trpc';
 import { RoomEditor } from './RoomEditor';
 import { RoomGallery } from './RoomGallery';
 import { Shop } from './Shop';
+import { TankAvatar } from './TankAvatar';
+import type { CosmeticProfile } from '../shared/ink';
 import type { RunScore } from '../shared/sim/score';
 import { shareLine } from '../shared/sim/score';
 import { Mode, type ModeId } from '../shared/sim/types';
@@ -238,6 +240,7 @@ export const App = () => {
           board={board}
           myRank={myRank}
           inkEarned={inkEarned}
+          myProfile={loadout ? { loadout, emblem: emblemData } : undefined}
           infinite={mode === Mode.Infinite}
           onDismiss={dismiss}
           onMenu={() => {
@@ -304,6 +307,7 @@ const RunOverlay = ({
   board,
   myRank,
   inkEarned,
+  myProfile,
   infinite,
   onDismiss,
   onMenu,
@@ -312,10 +316,18 @@ const RunOverlay = ({
   board: LeaderboardView | null;
   myRank: number | null;
   inkEarned: { earned: number; balance: number } | null;
+  myProfile: CosmeticProfile | undefined;
   infinite: boolean;
   onDismiss: () => void;
   onMenu: () => void;
 }) => {
+  // the "defeat card": your equipped Defeat animation (or your tank if you won) — what the community sees
+  const card = (
+    <div className="defeat-card">
+      <TankAvatar profile={myProfile} size={72} variant={result.won ? 'tank' : 'defeat'} />
+      <span className="defeat-card-label">{result.won ? 'victorious' : 'your defeat card'}</span>
+    </div>
+  );
   if (infinite) {
     // Infinite Notebook: a personal endless run — reveal the max depth reached, no leaderboard.
     return (
@@ -323,6 +335,7 @@ const RunOverlay = ({
         <div className="overlay-card">
           <h2 className="overlay-title">crumpled.</h2>
           <p className="overlay-share">the infinite notebook closed on you.</p>
+          {card}
           <div className="overlay-stats">
             <span className="overlay-rank">max depth {result.depth}</span>
             <span>{result.seconds}s</span>
@@ -344,6 +357,7 @@ const RunOverlay = ({
       <div className="overlay-card">
         <h2 className="overlay-title">{result.won ? 'the bell rang.' : 'crumpled.'}</h2>
         <p className="overlay-share">{shareLine(result)}</p>
+        {card}
         <div className="overlay-stats">
           <span>depth {result.depth}</span>
           <span>{result.seconds}s</span>
@@ -362,6 +376,7 @@ const RunOverlay = ({
                   className={board.me && e.username === board.me.username ? 'is-me' : ''}
                 >
                   <span className="lb-rank">#{e.rank}</span>
+                  <TankAvatar profile={board.profiles[e.username]} size={26} />
                   <span className="lb-name">{e.username}</span>
                   <span className="lb-depth">depth {e.depth}</span>
                   <span className="lb-time">{e.seconds}s</span>

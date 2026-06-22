@@ -4,6 +4,7 @@
  * four pages — the basis of the shared leaderboard (design §10A).
  */
 import { hashSeed } from './sim/rng';
+import type { CosmeticProfile } from './ink';
 
 /** Today's date key in UTC, e.g. "2026-06-20". Stable for all players on the same calendar day. */
 export const dateKey = (now: Date = new Date()): string => {
@@ -37,6 +38,8 @@ export type LeaderboardView = {
   me: LeaderboardEntry | null;
   /** total players on today's board */
   players: number;
+  /** username → cosmetic look, for rendering each row's tank avatar (Ink Ammo surfacing) */
+  profiles: Record<string, CosmeticProfile>;
 };
 
 /** A run result the client submits to the server (leaderboard fields). */
@@ -57,4 +60,6 @@ export type TankBuild = {
   stats: number[];
   /** equipped pen ids */
   pens: number[];
+  /** the author's current cosmetic look, attached at read time so the pin shows their tank + emblem */
+  profile?: CosmeticProfile;
 };

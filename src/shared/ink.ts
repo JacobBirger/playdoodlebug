@@ -7,6 +7,16 @@ import type { CosmeticSlotId } from './cosmetics';
 /** A community-room pool entry the client played with, replayed verbatim on the server (Daily only). */
 export type ReplayPoolRoom = { author: string; data: string };
 
+/**
+ * A player's public cosmetic look — their equipped loadout + drawn emblem. This is what surfaces on
+ * the community views (leaderboard avatar, gallery pin, room-author signature, defeat card). Kept as a
+ * small denormalized snapshot keyed by username so a board/gallery can render every entry's tank.
+ */
+export type CosmeticProfile = {
+  loadout: Record<CosmeticSlotId, string>;
+  emblem: string | null;
+};
+
 /** The payload the client sends to bank a finished run's ink. The server trusts NONE of the amounts —
  * it re-simulates `replay` (with `pool`) and recomputes the ink itself. */
 export type BankRunRequest = {

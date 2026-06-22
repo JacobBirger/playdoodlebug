@@ -77,6 +77,26 @@ describe('ink earning', () => {
     expect(stylish).toBeGreaterThan(plain);
   });
 
+  it('ECONOMY: a real floor-1 clear is a small fixed cap; progressing strictly out-earns farming it', () => {
+    // grounded in the real ramp (gen.ts ENEMY_ROOMS_PER_FLOOR=[5,7,9,11], foes.ts foeCount):
+    // floor 1 (index 0) has 5 rooms; foeCount(0,i) for i=0..4 = 2,2,2,3,3 = 12 foes, + the F1 boss.
+    const f1Foes = 12;
+    const farmFloor1 = computeRunInk(rec([f1Foes], [1])); // 12×1 + 10 = 22 ink, the MOST F1 can pay
+    expect(farmFloor1).toBe(22);
+
+    // a full 4-floor run: clear every floor's foes + every boss. Foe counts per the same ramp:
+    //   F1: 2,2,2,3,3 = 12   F2(7 rooms): 3,3,3,4,4,4,5 = 26   F3(9): 4..6 = ~42   F4(11): 5..7 = ~64
+    const fullRun = computeRunInk(rec([12, 26, 42, 64], [1, 1, 1, 1]));
+    // even ignoring style, a full run dwarfs ANY number of floor-1 farm runs' per-run ceiling:
+    expect(fullRun).toBeGreaterThan(farmFloor1 * 10);
+
+    // per-room, a deeper floor always pays more than floor 1 for the same effort (no rational grind):
+    expect(enemyValue(1)).toBeGreaterThan(enemyValue(0));
+    expect(enemyValue(3)).toBe(enemyValue(0) * 4);
+    // and reaching a later boss is worth multiples of a whole floor-1 clear:
+    expect(bossValue(3)).toBeGreaterThan(farmFloor1);
+  });
+
   it('reads a finished GameState (the server replay path)', () => {
     const g = createGame(1, 18, 13, 44);
     g.state.killsByFloor = [3, 2];

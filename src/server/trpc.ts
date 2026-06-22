@@ -8,7 +8,14 @@ import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { getRecentTanks, recordTank } from './core/gallery';
 import { bankRun, getWallet } from './core/ink';
-import { buyCosmetic, equipCosmetic, getShop, reportEmblem, saveEmblem } from './core/cosmetics';
+import {
+  buyCosmetic,
+  equipCosmetic,
+  getProfiles,
+  getShop,
+  reportEmblem,
+  saveEmblem,
+} from './core/cosmetics';
 import { EMBLEM_SIZE } from '../shared/emblem';
 import { dateKey, seedForDate } from '../shared/daily';
 import { MAX_REPLAY_FRAMES } from '../shared/sim/replay';
@@ -100,7 +107,9 @@ export const appRouter = t.router({
     top: publicProcedure.query(async () => {
       const username = await reddit.getCurrentUsername();
       const rooms = await getTopRooms(username ?? null);
-      return { rooms, me: username ?? null };
+      // attach each room author's cosmetic look so their signature shows their tank avatar + emblem
+      const profiles = await getProfiles(rooms.map((r) => r.author));
+      return { rooms, me: username ?? null, profiles };
     }),
     delete: publicProcedure.input(z.object({ id: z.string() })).mutation(async ({ input }) => {
       const username = await reddit.getCurrentUsername();

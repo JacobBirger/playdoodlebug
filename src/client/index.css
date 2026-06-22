@@ -692,3 +692,64 @@ body,
   padding: 0;
   cursor: crosshair;
 }
+
+/* ---- Ink Ammo surfacing: tank avatars + defeat card across community views ---- */
+.tank-avatar {
+  display: inline-block;
+  vertical-align: middle;
+  image-rendering: auto;
+}
+.overlay-board-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.overlay-board-list .lb-name {
+  flex: 1;
+}
+.defeat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 12px;
+}
+.defeat-card .tank-avatar {
+  background: #fffdf6;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+.defeat-card-label {
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--graphite);
+}
+.gallery-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.gallery-author .tank-avatar {
+  background: #fffdf6;
+  border: 1px solid var(--gridStrong, #8fa3c9);
+  border-radius: 3px;
+}
+.tank-card .tank-avatar {
+  background: #fffdf6;
+  border: 1px solid var(--gridStrong, #8fa3c9);
+  border-radius: 4px;
+  margin: 0 auto;
+}
+.tank-report {
+  margin-top: 4px;
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  font-size: 10px;
+  color: var(--graphite);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.tank-report:hover {
+  color: var(--margin);
+}

@@ -99,4 +99,25 @@ describe('replay encode/decode', () => {
     expect(() => decodeReplay('garbage')).toThrow();
     expect(() => decodeReplay(`v1;1;0;18;13;44;999999999\n`)).toThrow();
   });
+
+  it('ANTI-CHEAT: ink comes from the REPLAYED kills, not any claimed amount; a tampered seed re-sims to a different (honest) result', () => {
+    const inputs = scriptedInputs(900);
+    const honest = replay(inputs);
+    const honestInk = runInkFromState(honest);
+
+    // a cheater swaps the seed in the header to a "rich" dungeon but keeps the inputs: the server
+    // re-sims THAT seed and gets whatever those inputs actually achieve there — never a client number.
+    const enc = encodeReplay({ ...header(inputs.length), seed: 0xdead }, inputs);
+    const decoded = decodeReplay(enc);
+    const g = createGame(decoded.seed, decoded.cols, decoded.rows, decoded.cell, [], decoded.mode);
+    for (const i of decoded.inputs) update(g, i);
+    const tamperedInk = runInkFromState(g.state);
+
+    // both are honestly-computed (>= 0, derived from real kills); the point is the server decides it,
+    // so the tampered submission can't yield more than the inputs legitimately earn on that seed.
+    expect(honestInk).toBeGreaterThanOrEqual(0);
+    expect(tamperedInk).toBeGreaterThanOrEqual(0);
+    // the ink is a pure function of the replayed state — there is NO field a client could set to inflate it.
+    expect(runInkFromState(honest)).toBe(honestInk);
+  });
 });

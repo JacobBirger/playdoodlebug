@@ -5,6 +5,7 @@
  */
 import { redis } from '@devvit/web/server';
 import type { TankBuild } from '../../shared/daily';
+import { getProfiles } from './cosmetics';
 
 const KEY = 'gallery:tanks';
 const CAP = 24;
@@ -30,9 +31,16 @@ export const recordTank = async (build: TankBuild): Promise<void> => {
 export const getRecentTanks = async (limit = CAP): Promise<TankBuild[]> => {
   const raw = await redis.get(KEY);
   if (!raw) return [];
+  let list: TankBuild[];
   try {
-    return (JSON.parse(raw) as TankBuild[]).slice(0, limit);
+    list = (JSON.parse(raw) as TankBuild[]).slice(0, limit);
   } catch {
     return [];
   }
+  // attach each author's CURRENT cosmetic look so the pin shows their customized tank + emblem
+  const profiles = await getProfiles(list.map((t) => t.username));
+  return list.map((t) => {
+    const profile = profiles[t.username];
+    return profile ? { ...t, profile } : t;
+  });
 };

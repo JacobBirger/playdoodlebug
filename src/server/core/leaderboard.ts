@@ -9,6 +9,7 @@ import type {
   LeaderboardView,
   ScoreSubmission,
 } from '../../shared/daily';
+import { getProfiles } from './cosmetics';
 
 const boardKey = (date: string): string => `lb:${date}`;
 const detailKey = (date: string): string => `lbd:${date}`;
@@ -83,5 +84,10 @@ export const getLeaderboard = async (
     }
   }
 
-  return { date, top, me, players };
+  // attach each shown player's cosmetic look so the board can render their tank avatar
+  const names = top.map((e) => e.username);
+  if (me) names.push(me.username);
+  const profiles = await getProfiles(names);
+
+  return { date, top, me, players, profiles };
 };

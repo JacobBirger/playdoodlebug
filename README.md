@@ -55,6 +55,18 @@ Grunts are one-hit; threat comes from numbers and patterns. The roster ramps in 
 
 ---
 
+## Ink Ammo — earn it, spend it on doodle drip
+
+A cosmetic economy built so that **playing well, not grinding, is how you get the goods** — and so the goods show up *where the community already looks*.
+
+- **Earn Ink by playing.** Every enemy spills ink-blot droplets on death (a boss erupts a 10-drop geyser); a small magnet vacuums them as you fight and a room clear sweeps the rest to your **inkwell**. At the results screen the run banks: `ink = (Σ enemy_value + Σ boss_value) × style`, where a kill on floor *N* is worth *N* (a boss `10·N`) and `style` scales **1.0–2.5** from your existing style score. Runs bank **on death too** (you keep the floors you reached), and the daily is replayable forever — but deeper floors pay multiples per kill, so **farming floor 1 is never the optimal earn**.
+- **Server-authoritative, cheat-proof.** The client never sends an ink amount. It transmits the run's **input replay**; the server **re-simulates the run** from the seed and recomputes the ink from the replayed kills × style. The simulation is deterministic, so the wallet can't be faked.
+- **The Stationery Stall** — a corner-of-the-desk shop (not a generic store) where you spend Ink on a **5-slot loadout**: **Ink** (hull line + your shot colour — enemy fire is *never* re-tinted), **Coat** (crosshatch, plaid, math-homework, graph-paper camo, coffee-stain…), **Hat** (idle-animated: a bobbing paper boat, a wandering googly eye, a spinning propeller), **Emblem**, and **Defeat** (your death animation). Functional stat-doodles always render *on top* of cosmetics, so a bought look can never be confused with an upgrade.
+- **Draw your own emblem** — a tiny low-res doodle pad; your insignia rides on the hull (and is reportable by others, the moderation gate).
+- **It shows up where it counts** — your customized tank is the **avatar on the leaderboard**, the **pin in the Gallery**, the **signature on rooms you author**, and your **defeat card** is what the community sees when you crumple. The hat is just the fuel; *visibility* is the point.
+
+---
+
 ## Architecture
 
 Three concerns are kept strictly separate so the simulation is deterministic and unit-testable:
@@ -67,8 +79,12 @@ src/
   client/       canvas render (hand-drawn "boil" primitives, sprites, HUD, bosses), input
                 (keyboard/mouse + twin-stick touch), juice (shake + WebAudio), React page host.
   server/       Hono + tRPC: Redis leaderboards & community-room storage, rank flair, the daily
-                scheduled post.
+                scheduled post, and the Ink Ammo wallet/shop (re-simulates runs to bank ink).
 ```
+
+Ink Ammo rides the same split: the earning formula (`shared/sim/ink.ts`) and run replay
+(`shared/sim/replay.ts`) are pure and tested; cosmetics are **presentation-only** (`client/render/cosmetics.ts`)
+and never enter the sim, so the determinism contract — and the server's ability to recompute ink — stays intact.
 
 Determinism is the backbone: it's what lets the Daily Doodle give everyone an identical dungeon and what the leaderboard trusts.
 

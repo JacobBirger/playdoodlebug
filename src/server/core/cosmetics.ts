@@ -18,7 +18,13 @@ import {
   type CosmeticSlotId,
 } from '../../shared/cosmetics';
 import { isValidEmblemData } from '../../shared/emblem';
-import type { BuyResult, EquipResult, SaveEmblemResult, ShopView } from '../../shared/ink';
+import type {
+  BuyResult,
+  CosmeticProfile,
+  EquipResult,
+  SaveEmblemResult,
+  ShopView,
+} from '../../shared/ink';
 import { getWallet } from './ink';
 
 const ownedKey = (u: string): string => `ink:owned:${u}`;
@@ -43,6 +49,27 @@ export const getLoadout = async (
     // but guard anyway); otherwise fall back to the default already in `out`.
     if (id && cosmeticById(id)?.slot === slot) out[slot] = id;
   }
+  return out;
+};
+
+/**
+ * A player's public cosmetic look (loadout + drawn emblem). Derived directly from the per-user keys,
+ * so it's always the player's CURRENT look with no denormalization to keep in sync. Used to render
+ * other players' tanks on the community surfaces (leaderboard/gallery/credit/defeat card).
+ */
+export const getProfile = async (username: string): Promise<CosmeticProfile> => {
+  const [loadout, emblem] = await Promise.all([getLoadout(username), getEmblem(username)]);
+  return { loadout, emblem };
+};
+
+/** Batch profiles for a set of usernames (deduped). Returns a username → profile map. */
+export const getProfiles = async (
+  usernames: string[]
+): Promise<Record<string, CosmeticProfile>> => {
+  const unique = [...new Set(usernames)];
+  const profiles = await Promise.all(unique.map((u) => getProfile(u)));
+  const out: Record<string, CosmeticProfile> = {};
+  unique.forEach((u, i) => (out[u] = profiles[i]!));
   return out;
 };
 

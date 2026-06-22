@@ -250,6 +250,30 @@ Gate green (type-check / eslint / 146 tests / build):
 - ⚠️ The report UI itself wires in Phase 6 (emblems aren't shown to OTHERS until the leaderboard/gallery
   surfacing lands); the server report path exists now.
 
+## Phase 6 — DONE (surfacing + polish + audit) ✅ — FEATURE COMPLETE
+Gate green (type-check / eslint / 148 tests / build):
+- **Cosmetic profiles** (`CosmeticProfile` = loadout + emblem) are derived live from the existing
+  per-user Redis keys (`getProfile`/`getProfiles`) — no denormalization to drift. Players without
+  cosmetics resolve to defaults, so every entry always renders.
+- **Surfaced everywhere the community looks** via a reusable `client/TankAvatar.tsx` (renders any
+  profile with the real `drawTank`; a `defeat` variant loops their Defeat anim):
+  - **Leaderboard rows** — each row shows that player's tank avatar (`LeaderboardView.profiles`).
+  - **Gallery pins** — fallen-doodler cards render the author's customized tank (`TankBuild.profile`).
+  - **Room-author signature** — the gallery's room list shows each author's avatar (`rooms.top.profiles`).
+  - **Defeat card** — the run-over overlay shows YOUR equipped Defeat animation (or your tank if you won).
+- **Emblem report UI** wired on the gallery tank cards (others' emblems only) → `ink.reportEmblem`.
+- **Economy + anti-cheat audit (passed):**
+  - Wallet is written in exactly TWO places — `bankRun` (server re-sim) and `buyCosmetic` (catalog-price
+    debit). No client-sent ink anywhere; `bank` accepts only `{replay,pool}`, `buy` only `{id}`.
+  - Economy test grounded in the real ramp: a full floor-1 clear caps at 22 ink; a full run out-earns
+    floor-1 farming >10×; deeper floors pay more per kill — no rational grind. Anti-cheat test: ink is a
+    pure function of the REPLAYED state; no field a client can set inflates it.
+  - README updated with the Ink Ammo section + architecture note.
+- ⚠️ Live-only verification still owed (Redis persistence, Devvit time budget for re-sim) — needs the
+  test subreddit; everything else is gate-covered.
+- Perf note: leaderboard/gallery now do N profile reads (loadout hash + emblem per shown user) — fine
+  at board sizes (≤~11 rows / 24 pins); revisit if those grow large.
+
 ## 7. Decisions log (owner-answered 2026-06-22)
 - **Q1 → Full server re-sim now.** Ink is banked by replaying the run on the server. ⚠️ Prerequisite
   (see §8): the run's **input stream must be captured client-side and transmitted**, because the server

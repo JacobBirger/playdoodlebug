@@ -8,6 +8,8 @@ import { trpc } from './trpc';
 import { AREAS, ROOM_COLS, ROOM_ROWS, Tile, deserializeRoom, roomFloor } from '../shared/room';
 import type { CommunityRoom } from '../shared/room';
 import type { TankBuild } from '../shared/daily';
+import type { CosmeticProfile } from '../shared/ink';
+import { TankAvatar } from './TankAvatar';
 
 const STAT_DOT = ['spd', 'fire', 'shot', 'rng', 'bnc'];
 const PEN_NAME = ['PENCIL', 'SCORCH', 'INK BLOT', 'ERASER'];
@@ -50,6 +52,7 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
   const [rooms, setRooms] = useState<CommunityRoom[] | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [tanks, setTanks] = useState<TankBuild[]>([]);
+  const [authorProfiles, setAuthorProfiles] = useState<Record<string, CosmeticProfile>>({});
 
   useEffect(() => {
     void (async () => {
@@ -57,6 +60,7 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
         const res = await trpc.rooms.top.query();
         setRooms(res.rooms);
         setMe(res.me);
+        setAuthorProfiles(res.profiles);
       } catch {
         setRooms([]);
       }
@@ -67,6 +71,15 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
       }
     })();
   }, []);
+
+  // report another player's drawn emblem (light moderation). Optimistically blanks it locally.
+  const reportEmblem = (user: string): void => {
+    setAuthorProfiles((p) => ({ ...p, [user]: { ...p[user]!, emblem: null } }));
+    setTanks((ts) =>
+      ts.map((t) => (t.username === user && t.profile ? { ...t, profile: { ...t.profile, emblem: null } } : t))
+    );
+    void trpc.ink.reportEmblem.mutate({ user });
+  };
 
   const remove = (id: string): void => {
     setRooms((rs) => (rs ? rs.filter((r) => r.id !== id) : rs)); // optimistic
@@ -106,7 +119,10 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
             <div key={r.id} className="gallery-card">
               <Preview data={r.data} />
               <div className="gallery-meta">
-                <span className="gallery-author">u/{r.author}</span>
+                <span className="gallery-author">
+                  <TankAvatar profile={authorProfiles[r.author]} size={22} />
+                  u/{r.author}
+                </span>
                 <span className="gallery-area">{areaName(r.data)}</span>
                 <span className="gallery-votes">{r.votes} ▲</span>
                 {r.approved && <span className="gallery-live">in rotation</span>}
@@ -150,7 +166,11 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
             <div className="tank-wall">
               {tanks.map((t, i) => (
                 <div key={t.username + i} className="tank-card">
-                  <div className="tank-glyph">{t.won ? '★' : '✎'}</div>
+                  {t.profile ? (
+                    <TankAvatar profile={t.profile} size={48} />
+                  ) : (
+                    <div className="tank-glyph">{t.won ? '★' : '✎'}</div>
+                  )}
                   <div className="tank-name">u/{t.username}</div>
                   <div className="tank-depth">
                     {t.won ? 'cleared the notebook' : `depth ${t.depth}`}
@@ -162,6 +182,12 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
                       .filter(Boolean)
                       .join('  ') || 'no upgrades'}
                   </div>
+                  {/* report another player's drawn emblem (light moderation), not your own */}
+                  {t.profile?.emblem && t.username !== me && (
+                    <button className="tank-report" onClick={() => reportEmblem(t.username)}>
+                      report emblem
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
