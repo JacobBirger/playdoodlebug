@@ -4,6 +4,7 @@
  */
 import { PALETTE } from '../../shared/palette';
 import { Cell, type GameState } from '../../shared/sim/types';
+import { CARD_HP } from '../../shared/sim/constants';
 import { cardKey } from '../../shared/sim/world';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
@@ -73,9 +74,11 @@ export const drawWalls = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState):
       }
 
       if (t === Cell.Cardboard) {
-        const hp = s.cardHp[cardKey(x, y)] ?? 2;
+        const hp = s.cardHp[cardKey(x, y)] ?? CARD_HP;
+        const damage = CARD_HP - hp; // 0 = pristine, grows with each hit
         ctx.fillStyle = PALETTE.board;
-        ctx.globalAlpha = hp >= 2 ? 1 : 0.85;
+        // darker/dingier the more it's been hit
+        ctx.globalAlpha = 1 - damage * 0.12;
         ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
         ctx.globalAlpha = 1;
         ctx.strokeStyle = PALETTE.boardLine;
@@ -86,9 +89,17 @@ export const drawWalls = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState):
         ctx.globalAlpha = 0.5;
         wline(ctx, b, px + 6, py + cell / 2, px + cell - 6, py + cell / 2, 1);
         ctx.globalAlpha = 1;
-        if (hp < 2) {
+        // a crack scribble per hit taken, so one hit already reads as "damaged"
+        if (damage > 0) {
           ctx.strokeStyle = PALETTE.ink;
+          ctx.lineWidth = 2.2;
           wline(ctx, b, px + 10, py + 8, px + cell - 12, py + cell - 10, 2.2);
+          if (damage > 1) {
+            // second hit: a crossing crack + a chipped corner so it reads as nearly broken
+            wline(ctx, b, px + cell - 10, py + 9, px + 11, py + cell - 9, 2.2);
+            ctx.lineWidth = 1.6;
+            wline(ctx, b, px + cell - 12, py + 5, px + cell - 5, py + 12, 1.6);
+          }
         }
       } else {
         // taped steel

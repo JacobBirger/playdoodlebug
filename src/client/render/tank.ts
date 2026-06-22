@@ -4,7 +4,8 @@
  * the hull (no abstract hearts). Enemies are looser, sketchier, angrier — the visual opposite.
  */
 import { PALETTE } from '../../shared/palette';
-import { FoeKind, Stat, type Foe } from '../../shared/sim/types';
+import { FoeKind, Stat, type Foe, type Player } from '../../shared/sim/types';
+import { clipSize, reloadFrames, SCORCH } from '../../shared/sim/constants';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
 
@@ -127,6 +128,69 @@ export const drawTank = (
   ctx.fill();
   ctx.strokeStyle = PALETTE.ink;
   wcircle(ctx, b, x, y, 7, 1);
+};
+
+/**
+ * PENCIL clip status floated just above the player's tank: a row of lead pips while shooting, or a
+ * filling "reloading" bar mid-reload. Reads straight from sim state — `fireCd > 0` is our "is
+ * shooting" proxy, `reload > 0` is "is reloading". Drawn in world space (no hull rotation).
+ */
+export const drawTankAmmo = (
+  ctx: CanvasRenderingContext2D,
+  p: Player,
+  x: number,
+  y: number
+): void => {
+  const top = y - 24; // float above the hull/turret
+  if (p.reload > 0) {
+    // reloading bar (fills back up as the reload completes)
+    const total = reloadFrames(p.gun, p.stats[Stat.Reload] ?? 0);
+    const frac = 1 - p.reload / total;
+    const bw = 34;
+    const bh = 5;
+    const bx = x - bw / 2;
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, top, bw, bh);
+    ctx.fillStyle = PALETTE.scorch;
+    ctx.fillRect(bx, top, bw * frac, bh);
+    return;
+  }
+  if (p.fireCd <= 0) return; // only show pips in the moments around a shot
+  const clip = Math.round(clipSize(p.gun, p.stats[Stat.ClipSize] ?? 0));
+  const shown = Math.min(clip, 12); // cap so a huge clip doesn't sprawl off-tank
+  const pw = 3;
+  const gap = 2;
+  const rowW = shown * pw + (shown - 1) * gap;
+  let px = x - rowW / 2;
+  for (let i = 0; i < shown; i++) {
+    ctx.fillStyle = i < p.ammo ? PALETTE.ink : 'rgba(31,42,82,0.2)';
+    ctx.fillRect(px, top, pw, 6);
+    px += pw + gap;
+  }
+};
+
+/**
+ * SCORCH fuel bar floated above the tank: full when topped up, draining as you flame, refilling when
+ * you let go. Goes red while locked (ran dry — must fully recharge before it'll fire again).
+ */
+export const drawTankFuel = (
+  ctx: CanvasRenderingContext2D,
+  p: Player,
+  x: number,
+  y: number
+): void => {
+  const frac = Math.max(0, Math.min(1, p.fuel / SCORCH.fuelMax));
+  if (frac >= 1) return; // a full tank needs no readout — only show it while it matters
+  const top = y - 24;
+  const bw = 34;
+  const bh = 5;
+  const bx = x - bw / 2;
+  ctx.strokeStyle = PALETTE.graphite;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(bx, top, bw, bh);
+  ctx.fillStyle = p.fuelLock ? PALETTE.margin : PALETTE.scorch;
+  ctx.fillRect(bx, top, bw * frac, bh);
 };
 
 /**
@@ -253,7 +317,80 @@ export const drawFoe = (
       }
       break;
     }
-    case FoeKind.Spitwad:
+    case FoeKind.Spitwad: {
+      // a crumpled spitball: a lumpy wad of notebook paper (jagged blob) with crease scribbles and a
+      // wet "smudge" trail, plus a little straw it spits through. Reads as paper, not a tank.
+      ctx.fillStyle = '#e9e4d2'; // dingy paper-white wad
+      ctx.beginPath();
+      const lumps = 9;
+      for (let i = 0; i <= lumps; i++) {
+        const a = (i / lumps) * Math.PI * 2;
+        const rr = 9 + Math.sin(a * 3 + f.phase) * 2.4; // jagged crumple radius
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // crease scribbles across the wad
+      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 0.6;
+      wline(ctx, b, -6, -3, 5, 2, 1);
+      wline(ctx, b, -3, 4, 4, -4, 1);
+      wline(ctx, b, -7, 1, 2, 5, 1);
+      ctx.globalAlpha = 1;
+      // the straw it spits through (points the way it's aiming)
+      ctx.strokeStyle = PALETTE.graphite;
+      ctx.lineWidth = 2;
+      wline(ctx, b, 7, 0, 15, 0, 1);
+      break;
+    }
+    case FoeKind.RedTank: {
+      // a red ballpoint tank — same scribble-tank silhouette as the grunt but drawn in dark Harvard
+      // crimson, with treads + a hull cross, so it reads as a heavier, hostile cousin.
+      ctx.fillStyle = PALETTE.crimson;
+      ctx.strokeStyle = PALETTE.crimson;
+      // treads
+      for (const sy of [-11, 7]) {
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(-13, sy, 26, 5);
+        ctx.globalAlpha = 1;
+      }
+      // hull
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(-12, -7, 24, 14);
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.2;
+      wrect(ctx, b, -12, -8, 24, 16, 2);
+      // a cross of crumple/aggression scribbles on the hull
+      ctx.lineWidth = 1.6;
+      wline(ctx, b, -9, -4, 9, 4, 1.4);
+      wline(ctx, b, -9, 4, 9, -4, 1.4);
+      break;
+    }
+    case FoeKind.BlackTank: {
+      // a heavier black ballpoint tank — a double-outlined armoured hull (reads as the tougher,
+      // 2-HP bruiser). Cracks show once it's taken a hit (hp below its max of 2).
+      ctx.fillStyle = PALETTE.coal;
+      ctx.strokeStyle = PALETTE.coal;
+      for (const sy of [-12, 8]) ctx.fillRect(-14, sy, 28, 5); // chunky treads
+      ctx.fillRect(-13, -8, 26, 16); // hull
+      ctx.lineWidth = 2.6;
+      wrect(ctx, b, -13, -9, 26, 18, 2);
+      wrect(ctx, b, -10, -6, 20, 12, 1.6); // inner armour plate (double outline = armoured)
+      if (f.hp < 2) {
+        // damaged: red cracks across the plate
+        ctx.strokeStyle = PALETTE.laser;
+        ctx.lineWidth = 1.6;
+        wline(ctx, b, -8, -3, 6, 4, 1.4);
+        wline(ctx, b, 2, -5, -4, 5, 1.4);
+      }
+      break;
+    }
     case FoeKind.Scribble:
     default: {
       // the baseline scribble-tank silhouette
@@ -274,15 +411,42 @@ export const drawFoe = (
   }
   ctx.restore();
 
-  // a turret line aiming at the player (skip for plane/eraser which don't shoot turrets)
-  if (f.kind !== FoeKind.Plane && f.kind !== FoeKind.Eraser && f.kind !== FoeKind.Doodlebug) {
-    ctx.strokeStyle = PALETTE.ink;
+  // a turret line aiming at the player (skip kinds that draw their own barrel or don't shoot one:
+  // plane/eraser/doodlebug, and the spitwad which spits through its own straw)
+  if (
+    f.kind !== FoeKind.Plane &&
+    f.kind !== FoeKind.Eraser &&
+    f.kind !== FoeKind.Doodlebug &&
+    f.kind !== FoeKind.Spitwad
+  ) {
+    ctx.strokeStyle =
+      f.kind === FoeKind.RedTank
+        ? PALETTE.crimson
+        : f.kind === FoeKind.BlackTank
+          ? PALETTE.coal
+          : PALETTE.ink;
     ctx.lineWidth = 3;
     const a = Math.atan2(aimAtY - f.y, aimAtX - f.x);
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.rotate(a);
     wline(ctx, b, 0, 0, 16, 0, 1.2);
+    ctx.restore();
+  }
+
+  // LASER mark: a red targeting reticle over a painted foe — the tell that a real shot will detonate it
+  if (f.marked) {
+    ctx.save();
+    ctx.strokeStyle = PALETTE.laser;
+    ctx.lineWidth = 1.8;
+    const rr = f.r + 5;
+    wcircle(ctx, b, f.x, f.y, rr, 1.2);
+    // little crosshair ticks
+    for (const ang of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const ix = f.x + Math.cos(ang) * rr;
+      const iy = f.y + Math.sin(ang) * rr;
+      wline(ctx, b, ix, iy, f.x + Math.cos(ang) * (rr + 4), f.y + Math.sin(ang) * (rr + 4), 1);
+    }
     ctx.restore();
   }
 };

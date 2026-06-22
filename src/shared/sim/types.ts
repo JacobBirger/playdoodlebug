@@ -33,6 +33,7 @@ export const PenId = {
   Scorch: 1, // short flame cone, ignites cardboard
   InkBlot: 2, // slow glob -> splatters into a vision-blocking damage pool
   Eraser: 3, // erases cardboard + pierces enemies
+  Laser: 4, // hitscan beam: no damage, marks foes so a real bullet detonates them
 } as const;
 // Intentional const+type merge so `PenId.Pencil` (value) and `: PenId` (type) both read naturally.
 // eslint-disable-next-line no-redeclare
@@ -77,7 +78,7 @@ export type Player = {
   inv: number;
   /** the currently-firing pen */
   gun: PenId;
-  /** equipped pens (1 or 2); Q swaps which is active (gun). Start with just PENCIL. */
+  /** equipped pens (1 to MAX_PENS); Q cycles which is active (gun). Start with just PENCIL. */
   pens: PenId[];
   /** fire cooldown countdown in frames (between shots within a clip) */
   fireCd: number;
@@ -89,6 +90,13 @@ export type Player = {
   stats: number[];
   /** frames of glue-stick remaining (movement slowed while > 0) */
   glue: number;
+  /** SCORCH fuel remaining (frames of flame). Drains while firing, recharges while not. */
+  fuel: number;
+  /** when true, SCORCH ran dry and must recharge to full before it can fire again */
+  fuelLock: boolean;
+  /** this-frame movement (px/frame) — measured each tick; smart foes use it to LEAD their shots */
+  pvx: number;
+  pvy: number;
 };
 
 /** Enemy archetypes (design §8). All grunts are one-hit; threat is numbers/patterns. */
@@ -100,6 +108,8 @@ export const FoeKind = {
   Pushpin: 4, // invulnerable except the moment it pops out to fire
   Eraser: 5, // support drone: rubs out the player's shots & cover
   Doodlebug: 6, // the namesake: buzzes, then goes silent and dive-bombs (audio-tell)
+  RedTank: 7, // red ballpoint tank: wanders like a scribble, lobs wall-bouncing box-busting shots
+  BlackTank: 8, // black tank: chases the player, 2 HP, fires shots that pass THROUGH walls + break boxes
 } as const;
 export type FoeKindId = (typeof FoeKind)[keyof typeof FoeKind];
 
@@ -120,6 +130,9 @@ export type Bullet = {
   pierce: number;
   /** true once this bullet has ricocheted ≥1 time (for the ricochet-kill style metric) */
   bounced: boolean;
+  /** true once a PENCIL shot has bounced off a breakable box: it can no longer bounce off anything,
+   * so its next contact (box/wall/foe) ends it. Rendered slightly lighter as the tell. */
+  boxBounced: boolean;
 };
 
 export type Flame = {
@@ -154,15 +167,20 @@ export type Foe = {
   phase: number;
   /** true while temporarily invulnerable (pushpin in cover, etc.) */
   shielded: boolean;
+  /** painted by the LASER POINTER: a real bullet that kills a marked foe detonates it (chain blast) */
+  marked: boolean;
+  /** hit points — almost every grunt is 1 (one-hit, design §8); the BLACK TANK is the exception (2) */
+  hp: number;
   dead: boolean;
 };
 
-/** The four page-filling bosses (design §11). One per floor; HP = base × floor. */
+/** The page-filling bosses (design §11). Stable, append-only ids (serialized into seeds/plans). */
 export const BossKind = {
   Blot: 0, // floor 1 — growing ink-blob; clean ground shrinks
   Fortress: 1, // floor 2 — shoot out cardboard turrets to expose the core
   CootieCatcher: 2, // floor 3 — folded fortune-teller serpent; facets are weak points
   Hand: 3, // floor 4 — the kid's hand; draws adds, erases cover; the reveal
+  CrayonWorm: 4, // alt floor/section 1 — a segmented worm of crayons; contact damage; splits like Larry Jr.
 } as const;
 export type BossKindId = (typeof BossKind)[keyof typeof BossKind];
 
@@ -171,6 +189,27 @@ export type BossTurret = { x: number; y: number; hp: number; dead: boolean };
 
 /** A facet on The Cootie-Catcher: only the currently-open facet is the weak point. */
 export type BossFacet = { ang: number; open: boolean };
+
+/** One crayon link in a worm body. `col` is a PALETTE key the renderer maps to a crayon colour. */
+export type WormSeg = { x: number; y: number; col: string };
+
+/**
+ * One independent worm of THE CRAYON WORM. The head (segs[0]) is the only weak point; every segment
+ * does contact damage. When the head's hp hits 0 a long-enough body SPLITS into two shorter bodies
+ * (Larry Jr.); too-short bodies die. The boss is dead only when no bodies remain.
+ */
+export type WormBody = {
+  /** head-first chain of crayon links; segs[0] is the head (weak point) */
+  segs: WormSeg[];
+  /** shared hit points for this body (head-only damage) */
+  hp: number;
+  /** head heading (radians); re-rolled on a timer + on bounce for a roaming slither */
+  dir: number;
+  /** frames until the head re-rolls its wander heading */
+  turn: number;
+  /** recent head positions (newest first) — tail segments sample this buffer to follow with lag */
+  trail: { x: number; y: number }[];
+};
 
 export type Boss = {
   kind: BossKindId;
@@ -187,10 +226,14 @@ export type Boss = {
   fire: number;
   /** brief flash frames after taking a hit (render feedback) */
   hitFlash: number;
+  /** cooldown (frames) before SCORCH flame can damage the boss again — rate-limits the flamethrower */
+  flameCd: number;
   /** Fortress turrets (empty for other bosses) */
   turrets: BossTurret[];
   /** Cootie-Catcher facets (empty for other bosses) */
   facets: BossFacet[];
+  /** Crayon Worm bodies (empty for other bosses); split adds a body, dead when none remain */
+  worms: WormBody[];
   /** The Blot's clean-ground radius shrinks; Hand's erase reach; reused per boss */
   field: number;
   dead: boolean;
@@ -209,25 +252,40 @@ export type Particle = {
 
 export type Exit = { x: number; y: number; r: number } | null;
 
-/** What a room is for. Enemy rooms gate on a clear; Barracks/Boss have their own gates. */
+/** What a room is for. Enemy rooms gate on a clear; Barracks/Boss/Item have their own gates. */
 export const RoomKind = {
   Enemy: 0,
   Barracks: 1, // pick-one-of-three sticky notes
   Boss: 2, // floor gate (placeholder bosses in Phase 2, real in Phase 3)
+  Item: 3, // INFINITE NOTEBOOK reward room: heal / new gun / stat-up (after each boss)
 } as const;
 export type RoomKindId = (typeof RoomKind)[keyof typeof RoomKind];
 
-/** A pickup offered on a Barracks sticky-note: either a pen cartridge or a passive stat. */
+/** Which run a Game is playing. Daily = the fixed 4-page dungeon; Infinite = endless sections. */
+export const Mode = {
+  Daily: 0,
+  Infinite: 1, // "infinite notebook": 9 stages → boss → item room, repeating & escalating forever
+} as const;
+export type ModeId = (typeof Mode)[keyof typeof Mode];
+
+/** A pickup offered on a Barracks/Item sticky-note: a pen, a passive stat, or (Item rooms) a heal. */
 export type Offer =
   | { type: 'pen'; pen: PenId }
-  | { type: 'stat'; stat: StatId };
+  | { type: 'stat'; stat: StatId }
+  | { type: 'heal' }; // INFINITE: restore 1 hp (capped at the max), an Item-room option
 
 export type RoomPlan = {
   kind: RoomKindId;
   /** sub-seed used to build this room's grid + spawns deterministically */
   seed: number;
-  /** Barracks only: the three offers, choose one */
+  /** Barracks/Item only: the three offers, choose one */
   offers?: Offer[];
+  /** INFINITE: per-room surface override (stages/bosses drawn from any area). Daily uses the floor's. */
+  surface?: number;
+  /** INFINITE: 0-based section index — drives escalating foe counts (more enemies the deeper you go). */
+  difficulty?: number;
+  /** INFINITE boss rooms: which area's boss to spawn (0..3). Daily uses the floor. */
+  bossFloor?: number;
 };
 
 /** One page of the notebook. Surface index drives the floor's special rule + palette. */
@@ -253,6 +311,8 @@ export type Input = {
   swap: boolean;
   /** edge-triggered: restart after death */
   restart: boolean;
+  /** edge-triggered: manually trigger a PENCIL reload while playing (R) */
+  reload: boolean;
   /** edge-triggered Barracks pick: 0 = none, 1/2/3 = chosen sticky-note */
   pick: 0 | 1 | 2 | 3;
   /** aim point in world pixels */
@@ -268,6 +328,7 @@ export const emptyInput = (): Input => ({
   fire: false,
   swap: false,
   restart: false,
+  reload: false,
   pick: 0,
   aimX: 0,
   aimY: 0,
@@ -284,11 +345,14 @@ export type PhaseId = (typeof Phase)[keyof typeof Phase];
 
 export type GameState = {
   seed: number;
+  /** which run this is — Daily (fixed dungeon) or Infinite (endless, generated section by section) */
+  mode: ModeId;
   /** grid dimensions in cells */
   cols: number;
   rows: number;
   cell: number;
-  /** the whole run, generated up-front from the seed (determinism-friendly) */
+  /** the run so far. In Daily it's the whole 4-page dungeon; in Infinite, sections are appended as
+   * the player advances (each "floor" is one section: 9 stages → boss → item room). */
   dungeon: Dungeon;
   /** cursor into the dungeon */
   floor: number;
@@ -312,11 +376,16 @@ export type GameState = {
   flames: Flame[];
   inkPools: InkPool[];
   parts: Particle[];
+  /** the LASER POINTER beam this frame (player → endpoint at the first wall), or null when not firing */
+  laser: { x1: number; y1: number; x2: number; y2: number } | null;
   exit: Exit;
   /** in a community room, the author-placed tear position; the exit appears here on clear (else null) */
   authoredTear: { x: number; y: number } | null;
   /** the Barracks offers currently presented (when roomKind === Barracks) */
   offers: Offer[];
+  /** when a 4th pen is being taken while already holding 3, the incoming pen awaiting a "drop which?"
+   * pick; the Barracks then shows the held pens and the next pick chooses the slot to replace. */
+  pendingPen: PenId | null;
   /** total enemy rooms cleared this run — the depth score */
   depth: number;
   phase: PhaseId;

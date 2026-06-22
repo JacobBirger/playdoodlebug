@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, loadCurrentRoom, takeOffer } from './state';
-import { PenId, RoomKind } from './types';
+import { createGame, loadCurrentRoom, takeOffer, dropPendingPen, MAX_PENS } from './state';
+import { update } from './update';
+import { emptyInput, Phase, PenId, RoomKind } from './types';
 
 const COLS = 18;
 const ROWS = 13;
@@ -48,5 +49,56 @@ describe('pen loadout', () => {
       return g.state.offers;
     };
     expect(JSON.stringify(make())).toBe(JSON.stringify(make()));
+  });
+
+  it('carries up to three pens (MAX_PENS = 3)', () => {
+    expect(MAX_PENS).toBe(3);
+    const game = createGame(1, COLS, ROWS, CELL);
+    takeOffer(game, { type: 'pen', pen: PenId.Scorch });
+    takeOffer(game, { type: 'pen', pen: PenId.InkBlot });
+    expect(game.state.player.pens.length).toBe(3);
+    expect(game.state.player.pens).toEqual([PenId.Pencil, PenId.Scorch, PenId.InkBlot]);
+  });
+
+  it('Q cycles through all three pens in order', () => {
+    const game = createGame(1, COLS, ROWS, CELL);
+    game.state.player.pens = [PenId.Pencil, PenId.Scorch, PenId.InkBlot];
+    game.state.player.gun = PenId.Pencil;
+    const swap = { ...emptyInput(), swap: true };
+    update(game, swap);
+    expect(game.state.player.gun).toBe(PenId.Scorch);
+    update(game, swap);
+    expect(game.state.player.gun).toBe(PenId.InkBlot);
+    update(game, swap);
+    expect(game.state.player.gun).toBe(PenId.Pencil); // wrapped around
+  });
+
+  it('a 4th pen offer asks which to drop, then replaces the chosen slot', () => {
+    const game = createGame(1, COLS, ROWS, CELL);
+    game.state.player.pens = [PenId.Pencil, PenId.Scorch, PenId.InkBlot];
+    game.state.player.gun = PenId.Pencil;
+    game.state.phase = Phase.Barracks;
+    // take the 4th (ERASER): should NOT advance — it stashes a pending pen and waits for a drop pick
+    takeOffer(game, { type: 'pen', pen: PenId.Eraser });
+    expect(game.state.pendingPen).toBe(PenId.Eraser);
+    expect(game.state.phase).toBe(Phase.Barracks); // still choosing
+    expect(game.state.player.pens.length).toBe(3);
+    // drop slot 2 (the InkBlot) for the Eraser
+    dropPendingPen(game, 1);
+    expect(game.state.pendingPen).toBeNull();
+    expect(game.state.player.pens).toEqual([PenId.Pencil, PenId.Eraser, PenId.InkBlot]);
+    expect(game.state.player.pens.length).toBe(3);
+  });
+
+  it('dropping the ACTIVE pen makes the incoming pen active', () => {
+    const game = createGame(1, COLS, ROWS, CELL);
+    game.state.player.pens = [PenId.Pencil, PenId.Scorch, PenId.InkBlot];
+    game.state.player.gun = PenId.Scorch; // active is slot 1
+    game.state.phase = Phase.Barracks;
+    takeOffer(game, { type: 'pen', pen: PenId.Eraser });
+    dropPendingPen(game, 1); // drop the active Scorch
+    expect(game.state.player.gun).toBe(PenId.Eraser);
+    expect(game.state.player.pens).toContain(PenId.Eraser);
+    expect(game.state.player.pens).not.toContain(PenId.Scorch);
   });
 });

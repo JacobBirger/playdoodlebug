@@ -26,6 +26,7 @@ const scriptedInputs = (frames: number): Input[] => {
       fire: r.next() < 0.7,
       swap: i % 53 === 0,
       restart: false,
+      reload: i % 89 === 0,
       pick: i % 37 === 0 ? 1 : 0,
       aimX: r.range(0, COLS * CELL),
       aimY: r.range(0, ROWS * CELL),

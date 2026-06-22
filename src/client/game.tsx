@@ -8,6 +8,7 @@ import { RoomEditor } from './RoomEditor';
 import { RoomGallery } from './RoomGallery';
 import type { RunScore } from '../shared/sim/score';
 import { shareLine } from '../shared/sim/score';
+import { Mode, type ModeId } from '../shared/sim/types';
 import type { LeaderboardView } from '../shared/daily';
 
 /**
@@ -24,6 +25,8 @@ export const App = () => {
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
   const [muted, setMuted] = useState(false);
+  // null = the mode menu is up (no game booted yet); otherwise the chosen game mode is running
+  const [mode, setMode] = useState<ModeId | null>(null);
   // when set, the canvas runs a single-room sandbox testing this authored room (editor preview)
   const [testRoomData, setTestRoomData] = useState<string | null>(null);
   // the room being authored (lifted here so it survives editor -> test -> editor), and the exact
@@ -50,8 +53,13 @@ export const App = () => {
       };
     }
 
+    if (mode === null) return; // mode menu showing — don't boot a game yet
+    const infinite = mode === Mode.Infinite;
+
     const onRunEnd = (score: RunScore): void => {
       setResult(score);
+      // Infinite Notebook is a personal endless run — no daily leaderboard submission.
+      if (infinite) return;
       void (async () => {
         try {
           const res = await trpc.leaderboard.submit.mutate({
@@ -82,8 +90,9 @@ export const App = () => {
       }
       if (cancelled || !canvasRef.current) return;
       handle = boot(canvasRef.current, {
-        seed,
-        pool,
+        seed: infinite ? (seed ?? 0) ^ 0x1f1f1f : seed, // a distinct seed so Infinite ≠ today's Daily
+        mode,
+        pool: infinite ? [] : pool, // Infinite doesn't inject community rooms
         onRunEnd,
         onRunStart: () => {
           setResult(null);
@@ -103,7 +112,7 @@ export const App = () => {
     };
     // muted is applied imperatively below; re-booting on mute would restart the run
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [testRoomData]);
+  }, [testRoomData, mode]);
 
   // apply mute changes to the running game without re-booting
   useEffect(() => {
@@ -157,8 +166,30 @@ export const App = () => {
           </button>
         </div>
       )}
+      {mode === null && !testRoomData && (
+        <ModeMenu
+          onPick={(m) => {
+            setResult(null);
+            setBoard(null);
+            setMyRank(null);
+            setMode(m);
+          }}
+        />
+      )}
       {result && (
-        <RunOverlay result={result} board={board} myRank={myRank} onDismiss={dismiss} />
+        <RunOverlay
+          result={result}
+          board={board}
+          myRank={myRank}
+          infinite={mode === Mode.Infinite}
+          onDismiss={dismiss}
+          onMenu={() => {
+            setMode(null);
+            setResult(null);
+            setBoard(null);
+            setMyRank(null);
+          }}
+        />
       )}
       {editing && (
         <RoomEditor
@@ -174,17 +205,66 @@ export const App = () => {
   );
 };
 
+const ModeMenu = ({ onPick }: { onPick: (m: ModeId) => void }) => (
+  <div className="overlay" role="dialog" aria-label="choose a mode">
+    <div className="overlay-card menu-card">
+      <h2 className="overlay-title">DOODLEBUG</h2>
+      <p className="overlay-share">a war doodled in the margins — pick a notebook</p>
+      <div className="menu-modes">
+        <button className="menu-mode" onClick={() => onPick(Mode.Daily)}>
+          <span className="menu-mode-name">Daily Doodle</span>
+          <span className="menu-mode-desc">
+            today&rsquo;s shared 4-page dungeon — everyone gets the same seed; race the leaderboard
+          </span>
+        </button>
+        <button className="menu-mode" onClick={() => onPick(Mode.Infinite)}>
+          <span className="menu-mode-name">Infinite Notebook</span>
+          <span className="menu-mode-desc">
+            9 stages, a boss, then a reward — repeating forever &amp; getting harder. how deep can you go?
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
 const RunOverlay = ({
   result,
   board,
   myRank,
+  infinite,
   onDismiss,
+  onMenu,
 }: {
   result: RunScore;
   board: LeaderboardView | null;
   myRank: number | null;
+  infinite: boolean;
   onDismiss: () => void;
+  onMenu: () => void;
 }) => {
+  if (infinite) {
+    // Infinite Notebook: a personal endless run — reveal the max depth reached, no leaderboard.
+    return (
+      <div className="overlay" role="dialog" aria-label="run results">
+        <div className="overlay-card">
+          <h2 className="overlay-title">crumpled.</h2>
+          <p className="overlay-share">the infinite notebook closed on you.</p>
+          <div className="overlay-stats">
+            <span className="overlay-rank">max depth {result.depth}</span>
+            <span>{result.seconds}s</span>
+            <span>style {result.style}</span>
+          </div>
+          <button className="overlay-again" onClick={onDismiss}>
+            press R in the game to dive again
+          </button>
+          <button className="overlay-again" onClick={onMenu}>
+            ← back to menu
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="overlay" role="dialog" aria-label="run results">
       <div className="overlay-card">
@@ -223,6 +303,9 @@ const RunOverlay = ({
 
         <button className="overlay-again" onClick={onDismiss}>
           press R in the game to try again
+        </button>
+        <button className="overlay-again" onClick={onMenu}>
+          ← back to menu
         </button>
       </div>
     </div>

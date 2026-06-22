@@ -10,7 +10,7 @@ import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
 import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
-import { Phase } from '../shared/sim/types';
+import { Phase, Mode, type ModeId } from '../shared/sim/types';
 import { computeScore, type RunScore } from '../shared/sim/score';
 import { Sfx, makeShake, tickShake, applyJuice, snapshot, type JuiceSnapshot } from './juice';
 import { attachInput, type InputController } from './input';
@@ -41,6 +41,8 @@ const FALLBACK_SEED = 0xd00d1e;
 export type BootOptions = {
   /** today's shared dungeon seed (from the server); falls back to a local seed */
   seed?: number | undefined;
+  /** which run to play — Daily (default) or the endless Infinite Notebook */
+  mode?: ModeId;
   /** approved community rooms to inject into the run, credited by author (design §10B) */
   pool?: PoolRoom[];
   /** when set, run a single-room sandbox testing this serialized authored room (editor preview) */
@@ -64,7 +66,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   const seed = opts.seed ?? FALLBACK_SEED;
   const game: Game = opts.testRoom
     ? createTestGame(opts.testRoom, dims.cols, dims.rows, dims.cell)
-    : createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? []);
+    : createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? [], opts.mode ?? Mode.Daily);
   let runEnded = false; // fire onRunEnd exactly once per run
 
   const applySize = (): void => {
@@ -92,23 +94,28 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
 
   let raf = 0;
   let running = true;
-  let last = performance.now();
+  let lastSim = performance.now();
   let acc = 0;
 
   const frame = (now: number): void => {
     if (!running) return;
-    acc += now - last;
-    last = now;
 
     let steps = 0;
-    while (acc >= SIM_DT && steps < MAX_STEPS) {
-      const sample = input.sample();
-      // only feed real input once the player has engaged; before that, idle (title showing)
-      update(game, input.started() ? sample : { ...sample, fire: false });
-      acc -= SIM_DT;
-      steps++;
+    // Freeze the whole sim until the player engages: while the title is up, the world must NOT tick
+    // (otherwise enemies wander/fire and bullets fly before the run has begun). Don't accumulate time
+    // either, so engaging starts a clean run with no burst of catch-up steps.
+    if (input.started()) {
+      acc += now - lastSim;
+      while (acc >= SIM_DT && steps < MAX_STEPS) {
+        update(game, input.sample());
+        acc -= SIM_DT;
+        steps++;
+      }
+      if (steps === MAX_STEPS) acc = 0; // dropped frames: resync rather than spiral
+    } else {
+      acc = 0; // hold the clock at zero until the player starts
     }
-    if (steps === MAX_STEPS) acc = 0; // dropped frames: resync rather than spiral
+    lastSim = now;
 
     // juice: diff this frame's snapshot against the last and emit shake + sfx
     if (steps > 0 && input.started()) {

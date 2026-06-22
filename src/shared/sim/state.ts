@@ -8,18 +8,29 @@ import {
   Phase,
   PenId,
   RoomKind,
+  Mode,
+  Stat,
   STAT_IDS,
   emptyStyle,
   type Dungeon,
   type GameState,
+  type ModeId,
   type Offer,
 } from './types';
-import { PLAYER, FLOOR_INTRO_FRAMES, PENCIL_CLIP_BASE } from './constants';
-import { generateDungeon } from './gen';
+import {
+  PLAYER,
+  FLOOR_INTRO_FRAMES,
+  PENCIL_CLIP_BASE,
+  SCORCH,
+  clipSize,
+  usesMagazine,
+} from './constants';
+import { generateDungeon, buildInfiniteSection } from './gen';
 import { buildRoom, clearPocket } from './world';
-import { spawnFoes, foeCount } from './foes';
+import { spawnFoes, foeCount, foeCountInfinite } from './foes';
 import { spawnBoss } from './boss';
 import { stampSerializedRoom } from './ugc';
+import { roomFloor } from '../room';
 
 /** A community room available to inject: its author + serialized tiles. */
 export type PoolRoom = { author: string; data: string };
@@ -48,9 +59,13 @@ const freshPlayer = (cell: number, cols: number, rows: number) => ({
   reload: 0,
   stats: [0, 0, 0, 0, 0, 0, 0],
   glue: 0,
+  fuel: SCORCH.fuelMax, // SCORCH starts with a full tank
+  fuelLock: false,
+  pvx: 0,
+  pvy: 0,
 });
 
-const OFFERABLE_PENS: readonly PenId[] = [PenId.Scorch, PenId.InkBlot, PenId.Eraser];
+const OFFERABLE_PENS: readonly PenId[] = [PenId.Scorch, PenId.InkBlot, PenId.Eraser, PenId.Laser];
 
 /**
  * Adjust a Barracks' planned offers to the player's current loadout: any pen the player ALREADY
@@ -85,7 +100,8 @@ export const loadCurrentRoom = (game: Game): void => {
   const s = game.state;
   const floor = s.dungeon.floors[s.floor]!;
   const plan = floor.rooms[s.roomIndex]!;
-  s.surface = floor.surface;
+  // INFINITE: each room can override the surface (stages drawn from any area); Daily uses the floor's.
+  s.surface = plan.surface ?? floor.surface;
   s.roomKind = plan.kind;
 
   // isolate this room's randomness from a stable sub-seed
@@ -95,7 +111,9 @@ export const loadCurrentRoom = (game: Game): void => {
   s.flames = [];
   s.inkPools = [];
   s.parts = [];
+  s.laser = null;
   s.offers = [];
+  s.pendingPen = null;
   s.boss = null;
   s.roomAuthor = null;
   s.authoredTear = null;
@@ -110,24 +128,33 @@ export const loadCurrentRoom = (game: Game): void => {
 
   buildRoom(s, game.rng, s.surface);
 
-  if (plan.kind === RoomKind.Barracks) {
+  if (plan.kind === RoomKind.Barracks || plan.kind === RoomKind.Item) {
+    // Barracks (Daily) and Item (Infinite) both gate on a one-of-three pick; the offers differ.
     s.offers = resolveOffers(plan.offers ?? [], s.player.pens, game.rng);
     s.foes = [];
     s.phase = Phase.Barracks;
   } else if (plan.kind === RoomKind.Boss) {
-    spawnBoss(s, s.floor);
+    // INFINITE bosses are drawn from any area; Daily bosses key off the current floor.
+    spawnBoss(s, plan.bossFloor ?? s.floor, game.rng, plan.difficulty ?? 0);
     // stand the player down in the lower arena, a safe gap from the boss, so the fight opens with
     // room to read it (bosses sit in the upper third). buildRoom put the player at centre.
     s.player.x = (s.cols / 2) * s.cell;
     s.player.y = (s.rows - 2.5) * s.cell;
     clearPocket(s, s.player.x, s.player.y, 1); // never spawn inside a wall
     s.phase = Phase.Playing;
+  } else if (s.mode === Mode.Infinite) {
+    // INFINITE enemy stage: full enemy roster, escalating count by section. (No community injection.)
+    spawnFoes(s, game.rng, 3, foeCountInfinite(plan.difficulty ?? 0, s.roomIndex));
+    s.phase = Phase.Playing;
   } else {
-    // Enemy room: deterministically maybe swap in a community-authored room (design §10B).
+    // Daily enemy room: deterministically maybe swap in a community-authored room (design §10B).
     // Never on floor 1 room 1 (keep the opening clean), ~35% chance elsewhere when a pool exists.
-    const eligible = game.pool.length > 0 && !(s.floor === 0 && s.roomIndex === 0);
+    // A community room only injects on the AREA (floor) it was authored for, so its enemies always
+    // fit the page they appear on.
+    const forThisFloor = game.pool.filter((r) => roomFloor(r.data) === s.floor);
+    const eligible = forThisFloor.length > 0 && !(s.floor === 0 && s.roomIndex === 0);
     if (eligible && game.rng.next() < 0.35) {
-      const picked = game.pool[game.rng.int(game.pool.length)]!;
+      const picked = forThisFloor[game.rng.int(forThisFloor.length)]!;
       stampSerializedRoom(s, picked.data, picked.author, game.rng);
     } else {
       spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
@@ -159,11 +186,17 @@ export const createGame = (
   cols: number,
   rows: number,
   cell: number,
-  pool: PoolRoom[] = []
+  pool: PoolRoom[] = [],
+  mode: ModeId = Mode.Daily
 ): Game => {
-  const dungeon: Dungeon = generateDungeon(seed);
+  // Daily: the fixed 4-page dungeon. Infinite: start with just section 0; more are appended on advance.
+  const dungeon: Dungeon =
+    mode === Mode.Infinite
+      ? { seed, floors: [buildInfiniteSection((seed ^ 0x9e3779b1) >>> 0, 0)] }
+      : generateDungeon(seed);
   const state: GameState = {
     seed,
+    mode,
     cols,
     rows,
     cell,
@@ -185,6 +218,8 @@ export const createGame = (
     exit: null,
     authoredTear: null,
     offers: [],
+    pendingPen: null,
+    laser: null,
     depth: 0,
     phase: Phase.Playing,
     floorIntro: FLOOR_INTRO_FRAMES,
@@ -197,7 +232,7 @@ export const createGame = (
   return game;
 };
 
-/** Advance the cursor to the next room / floor, or declare the run won. */
+/** Advance the cursor to the next room / floor, or (Daily) declare the run won. */
 export const advanceRoom = (game: Game): void => {
   const s = game.state;
   const floor = s.dungeon.floors[s.floor]!;
@@ -206,6 +241,16 @@ export const advanceRoom = (game: Game): void => {
 
   if (s.roomIndex + 1 < floor.rooms.length) {
     s.roomIndex++;
+  } else if (s.mode === Mode.Infinite) {
+    // INFINITE NOTEBOOK: there's no end. Generate the next section on demand and step into it. Each
+    // section is harder (its difficulty index = the new floor number). The run only ends on death.
+    const nextSection = s.floor + 1;
+    s.dungeon.floors.push(
+      buildInfiniteSection((s.seed ^ (nextSection * 0x9e3779b1)) >>> 0, nextSection)
+    );
+    s.floor = nextSection;
+    s.roomIndex = 0;
+    s.floorIntro = FLOOR_INTRO_FRAMES; // announce the new section
   } else if (s.floor + 1 < s.dungeon.floors.length) {
     s.floor++;
     s.roomIndex = 0;
@@ -217,21 +262,50 @@ export const advanceRoom = (game: Game): void => {
   loadCurrentRoom(game);
 };
 
-/** Apply a Barracks offer to the player, then advance out of the Barracks. */
+/** Most pens the player can carry at once (Q cycles through them). */
+export const MAX_PENS = 3;
+
+/**
+ * Apply a Barracks offer. Stat / duplicate / room-for-it pens resolve immediately and we leave the
+ * Barracks. Taking a NEW pen while already holding the max stashes it as `pendingPen` and KEEPS us in
+ * the Barracks so the player can choose which held pen to drop (see dropPendingPen).
+ */
 export const takeOffer = (game: Game, offer: Offer): void => {
-  const p = game.state.player;
-  if (offer.type === 'stat') {
+  const s = game.state;
+  const p = s.player;
+  if (offer.type === 'heal') {
+    p.hp = Math.min(PLAYER.startHp, p.hp + 1); // regen 1, capped at the max (3)
+  } else if (offer.type === 'stat') {
     p.stats[offer.stat] = (p.stats[offer.stat] ?? 0) + 1;
   } else if (!p.pens.includes(offer.pen)) {
-    if (p.pens.length < 2) {
-      // gain your second pen
-      p.pens.push(offer.pen);
+    if (p.pens.length < MAX_PENS) {
+      p.pens.push(offer.pen); // room to spare — just gain it
     } else {
-      // already holding two: swap the new one into the inactive slot (deliberate loadout choice)
-      const inactive = p.gun === p.pens[0] ? 1 : 0;
-      p.pens[inactive] = offer.pen;
+      // full loadout: ask which pen to discard. Stay in the Barracks for the follow-up pick.
+      s.pendingPen = offer.pen;
+      return;
     }
   }
+  advanceRoom(game);
+};
+
+/**
+ * Resolve a pending 4th-pen choice: replace the held pen at `slot` (0-based) with the pending pen,
+ * keeping it active if you dropped the active one, then leave the Barracks.
+ */
+export const dropPendingPen = (game: Game, slot: number): void => {
+  const s = game.state;
+  const p = s.player;
+  if (s.pendingPen === null || slot < 0 || slot >= p.pens.length) return;
+  const wasActive = p.pens[slot] === p.gun;
+  p.pens[slot] = s.pendingPen;
+  if (wasActive) {
+    // the active pen changed — come up with a fresh clip so the old pen's ammo doesn't carry over
+    p.gun = s.pendingPen;
+    p.reload = 0;
+    if (usesMagazine(p.gun)) p.ammo = clipSize(p.gun, p.stats[Stat.ClipSize] ?? 0);
+  }
+  s.pendingPen = null;
   advanceRoom(game);
 };
 
@@ -244,6 +318,10 @@ export const restart = (game: Game): void => {
   s.floorIntro = FLOOR_INTRO_FRAMES;
   s.style = emptyStyle();
   s.tick = 0;
+  // INFINITE: drop the appended sections and regenerate section 0, so a restart is a clean run.
+  if (s.mode === Mode.Infinite) {
+    s.dungeon = { seed: s.seed, floors: [buildInfiniteSection((s.seed ^ 0x9e3779b1) >>> 0, 0)] };
+  }
   s.player = freshPlayer(s.cell, s.cols, s.rows);
   loadCurrentRoom(game);
 };

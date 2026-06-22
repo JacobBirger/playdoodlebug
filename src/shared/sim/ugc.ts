@@ -5,7 +5,7 @@
  * terrain, and spawn enemies at the author's markers — then credit the author on the wall.
  */
 import type { Rng } from './rng';
-import { FOE } from './constants';
+import { FOE, foeBaseHp } from './constants';
 import { Cell, type Foe, type GameState } from './types';
 import {
   ROOM_COLS,
@@ -97,6 +97,8 @@ const makeAuthoredFoe = (kind: number, gx: number, gy: number, cell: number, rng
   fire: 40 + rng.range(0, 60),
   phase: rng.range(0, Math.PI * 2),
   shielded: false,
+  marked: false,
+  hp: foeBaseHp(kind),
   dead: false,
 });
 

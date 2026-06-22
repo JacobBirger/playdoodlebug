@@ -41,14 +41,15 @@ describe('UGC injection', () => {
     expect(game.state.exit!.y).toBe(tear.y);
   });
 
-  it('preserves the authored enemy KIND through serialize -> inject', () => {
+  it('preserves the authored enemy KIND through serialize -> inject (incl. the red tank)', () => {
     const r = emptyRoom();
     r.tiles[2]![2] = Tile.EnemySpiral; // FoeKind 1
     r.tiles[4]![4] = Tile.EnemyPlane; // FoeKind 2
+    r.tiles[6]![6] = Tile.EnemyRedTank; // FoeKind 7
     const game = createGame(1, COLS, ROWS, CELL);
     stampSerializedRoom(game.state, serializeRoom(r), 'author', makeRng(3));
-    const kinds = game.state.foes.map((f) => f.kind).sort();
-    expect(kinds).toEqual([1, 2]);
+    const kinds = game.state.foes.map((f) => f.kind).sort((a, b) => a - b);
+    expect(kinds).toEqual([1, 2, 7]);
   });
 
   it('a run with a community pool stays deterministic for the same seed', () => {
@@ -83,5 +84,32 @@ describe('UGC injection', () => {
       const g = createGame(seed, COLS, ROWS, CELL, pool);
       expect(g.state.roomAuthor).toBeNull();
     }
+  });
+
+  it('a community room only injects on the AREA (floor) it was authored for', () => {
+    // a room built for The Box Fort (floor 2)
+    const r = emptyRoom(2);
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[6]![8] = Tile.Tear;
+    const pool: PoolRoom[] = [{ author: 'boxer', data: serializeRoom(r) }];
+
+    const sawAuthorOn = (floor: number): boolean => {
+      // sweep seeds + every enemy room on this floor; the ~35% chance fires plenty over the sweep
+      for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
+        const g = createGame(seed, COLS, ROWS, CELL, pool);
+        g.state.floor = floor;
+        const rooms = g.state.dungeon.floors[floor]!.rooms;
+        for (let i = 0; i < rooms.length; i++) {
+          g.state.roomIndex = i;
+          loadCurrentRoom(g);
+          if (g.state.roomAuthor === 'boxer') return true;
+        }
+      }
+      return false;
+    };
+
+    expect(sawAuthorOn(0)).toBe(false); // never on The Margins
+    expect(sawAuthorOn(1)).toBe(false); // never on Detention
+    expect(sawAuthorOn(2)).toBe(true); // appears on The Box Fort (its authored area)
   });
 });

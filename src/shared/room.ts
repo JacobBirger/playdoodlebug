@@ -30,6 +30,7 @@ export const Tile = {
   EnemySpiral: 91, // stationary rotating-spray turret
   EnemyPlane: 92, // diving flyer
   EnemySpitwad: 93, // pop-out shooter
+  EnemyRedTank: 94, // red tank: wanders, lobs wall-bouncing box-busting shots
 } as const;
 export type TileId = (typeof Tile)[keyof typeof Tile];
 
@@ -37,7 +38,8 @@ export type TileId = (typeof Tile)[keyof typeof Tile];
 export const ENEMY_TILE_MIN = 90;
 export const isEnemyTile = (t: TileId): boolean => t >= ENEMY_TILE_MIN;
 
-export const PAINTABLE_TILES: readonly TileId[] = [
+/** Terrain tiles — paintable in every area. */
+export const TERRAIN_TILES: readonly TileId[] = [
   Tile.Empty,
   Tile.Cardboard,
   Tile.Tape,
@@ -45,15 +47,80 @@ export const PAINTABLE_TILES: readonly TileId[] = [
   Tile.Glue,
   Tile.Staples,
   Tile.Tear,
+];
+
+/**
+ * The four areas (= dungeon floors) a room can be authored for. A room is built for one area, and the
+ * area decides which enemies the author may place (mirrors the sim's per-floor roster in foes.ts).
+ * Authorable enemies only — bosses/pushpins/erasers/doodlebugs/tanks beyond the red are system-only.
+ */
+export const AREAS = [
+  {
+    floor: 0,
+    name: 'The Margins',
+    enemies: [Tile.EnemyScribble, Tile.EnemySpiral] as TileId[],
+  },
+  {
+    floor: 1,
+    name: 'Detention',
+    enemies: [
+      Tile.EnemyScribble,
+      Tile.EnemySpiral,
+      Tile.EnemySpitwad,
+      Tile.EnemyPlane,
+    ] as TileId[],
+  },
+  {
+    floor: 2,
+    name: 'The Box Fort',
+    enemies: [
+      Tile.EnemyScribble,
+      Tile.EnemySpiral,
+      Tile.EnemySpitwad,
+      Tile.EnemyPlane,
+      Tile.EnemyRedTank,
+    ] as TileId[],
+  },
+  {
+    floor: 3,
+    name: 'The Last Page',
+    enemies: [
+      Tile.EnemyScribble,
+      Tile.EnemySpiral,
+      Tile.EnemySpitwad,
+      Tile.EnemyPlane,
+      Tile.EnemyRedTank,
+    ] as TileId[],
+  },
+] as const;
+
+export const DEFAULT_AREA_FLOOR = 1; // Detention — a sensible default & legacy-room fallback
+
+/** Enemy tiles allowed for a given area floor (empty for an out-of-range floor). */
+export const enemiesForFloor = (floor: number): TileId[] =>
+  AREAS.find((a) => a.floor === floor)?.enemies.slice() ?? [];
+
+/** The full paint palette for an area: shared terrain + that area's allowed enemies. */
+export const paintableTilesForFloor = (floor: number): TileId[] => [
+  ...TERRAIN_TILES,
+  ...enemiesForFloor(floor),
+];
+
+/** Back-compat: the union of every paintable tile (used where area isn't known). */
+export const PAINTABLE_TILES: readonly TileId[] = [
+  ...TERRAIN_TILES,
   Tile.EnemyScribble,
   Tile.EnemySpiral,
   Tile.EnemyPlane,
   Tile.EnemySpitwad,
+  Tile.EnemyRedTank,
 ];
 
 export type AuthoredRoom = {
   /** ROOM_ROWS × ROOM_COLS row-major tiles */
   tiles: TileId[][];
+  /** the area (dungeon floor) this room is built for — gates its enemy palette + where it injects */
+  floor: number;
 };
 
 /** A stored, attributed community room as it lives in Redis / travels over the wire. */
@@ -81,23 +148,37 @@ const TILE_TO_CHAR: Record<number, string> = {
   [Tile.EnemySpiral]: 'o',
   [Tile.EnemyPlane]: 'a',
   [Tile.EnemySpitwad]: 'w',
+  [Tile.EnemyRedTank]: 'r',
 };
 const CHAR_TO_TILE: Record<string, TileId> = Object.fromEntries(
   Object.entries(TILE_TO_CHAR).map(([k, v]) => [v, Number(k) as TileId])
 );
 
-export const emptyRoom = (): AuthoredRoom => ({
+export const emptyRoom = (floor: number = DEFAULT_AREA_FLOOR): AuthoredRoom => ({
   tiles: Array.from({ length: ROOM_ROWS }, () => Array<TileId>(ROOM_COLS).fill(Tile.Empty)),
+  floor,
 });
 
-/** Serialize to a single string: rows joined by '/'. Compact + human-debuggable. */
+/**
+ * Serialize to a single string. Format: "<floor>|<rows>", rows joined by '/'. The "<floor>|" prefix
+ * records the authored area; legacy data without it parses as the default area (deserializeRoom).
+ */
 export const serializeRoom = (room: AuthoredRoom): string =>
-  room.tiles.map((row) => row.map((t) => TILE_TO_CHAR[t] ?? '.').join('')).join('/');
+  `${room.floor}|` + room.tiles.map((row) => row.map((t) => TILE_TO_CHAR[t] ?? '.').join('')).join('/');
 
 /** Parse a serialized room, clamping to the canonical size (defends against malformed input). */
 export const deserializeRoom = (data: string): AuthoredRoom => {
-  const room = emptyRoom();
-  const rows = data.split('/');
+  // split off the optional "<floor>|" prefix; legacy rooms (no prefix) fall back to the default area
+  let floor = DEFAULT_AREA_FLOOR;
+  let body = data;
+  const bar = data.indexOf('|');
+  if (bar >= 0) {
+    const f = Number(data.slice(0, bar));
+    if (Number.isInteger(f) && AREAS.some((a) => a.floor === f)) floor = f;
+    body = data.slice(bar + 1);
+  }
+  const room = emptyRoom(floor);
+  const rows = body.split('/');
   for (let y = 0; y < ROOM_ROWS; y++) {
     const row = rows[y] ?? '';
     for (let x = 0; x < ROOM_COLS; x++) {
@@ -105,6 +186,14 @@ export const deserializeRoom = (data: string): AuthoredRoom => {
     }
   }
   return room;
+};
+
+/** The authored area floor of a serialized room (cheap parse, no full deserialize). */
+export const roomFloor = (data: string): number => {
+  const bar = data.indexOf('|');
+  if (bar < 0) return DEFAULT_AREA_FLOOR;
+  const f = Number(data.slice(0, bar));
+  return Number.isInteger(f) && AREAS.some((a) => a.floor === f) ? f : DEFAULT_AREA_FLOOR;
 };
 
 export type RoomValidation = { ok: true } | { ok: false; reason: string };
@@ -118,10 +207,17 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   let open = 0;
   let solid = 0;
   let tears = 0;
+  const allowed = new Set(enemiesForFloor(room.floor));
+  const areaName = AREAS.find((a) => a.floor === room.floor)?.name ?? 'this area';
   for (const row of room.tiles) {
     for (const t of row) {
-      if (isEnemyTile(t)) enemies++;
-      else if (t === Tile.Tear) tears++;
+      if (isEnemyTile(t)) {
+        // an enemy not in this area's roster shouldn't be here (the area gates the palette)
+        if (!allowed.has(t)) {
+          return { ok: false, reason: `that enemy doesn't belong in ${areaName}` };
+        }
+        enemies++;
+      } else if (t === Tile.Tear) tears++;
       else if (t === Tile.Empty || t === Tile.Smudge) open++;
       else if (t === Tile.Tape || t === Tile.Cardboard) solid++;
     }
@@ -194,7 +290,8 @@ const reachability = (
   return { spawnOpen: true, allEnemiesReachable, tearReachable };
 };
 
-/** Map an enemy tile to its FoeKind id (FoeKind values are stable: Scribble 0, Spiral 1, Plane 2, Spitwad 3). */
+/** Map an enemy tile to its FoeKind id (FoeKind values are stable: Scribble 0, Spiral 1, Plane 2,
+ * Spitwad 3, RedTank 7). */
 export const enemyTileToFoeKind = (t: TileId): number => {
   switch (t) {
     case Tile.EnemySpiral:
@@ -203,6 +300,8 @@ export const enemyTileToFoeKind = (t: TileId): number => {
       return 2;
     case Tile.EnemySpitwad:
       return 3;
+    case Tile.EnemyRedTank:
+      return 7;
     default:
       return 0; // scribble
   }

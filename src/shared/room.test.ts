@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AREAS,
+  DEFAULT_AREA_FLOOR,
   ROOM_COLS,
   ROOM_ROWS,
   Tile,
   emptyRoom,
+  enemiesForFloor,
+  roomFloor,
   serializeRoom,
   deserializeRoom,
   validateRoom,
@@ -113,6 +117,51 @@ describe('community room model', () => {
     r.tiles[1]![1] = Tile.EnemyScribble; // sealed inside the corner
     r.tiles[6]![6] = Tile.EnemyScribble; // a reachable one too
     expect(validateRoom(r).ok).toBe(false);
+  });
+
+  it('serialize encodes the authored area; deserialize round-trips it', () => {
+    const r = emptyRoom(2); // The Box Fort
+    r.tiles[2]![2] = Tile.EnemyRedTank; // allowed in floor 2
+    r.tiles[5]![5] = Tile.Tear;
+    const data = serializeRoom(r);
+    expect(data.startsWith('2|')).toBe(true);
+    expect(roomFloor(data)).toBe(2);
+    expect(deserializeRoom(data).floor).toBe(2);
+  });
+
+  it('legacy data without an area prefix falls back to the default area', () => {
+    // an old room string (just rows, no "<floor>|")
+    const legacy = Array.from({ length: ROOM_ROWS }, () => '.'.repeat(ROOM_COLS)).join('/');
+    expect(roomFloor(legacy)).toBe(DEFAULT_AREA_FLOOR);
+    expect(deserializeRoom(legacy).floor).toBe(DEFAULT_AREA_FLOOR);
+  });
+
+  it('the red tank is allowed in the box fort / last page but not the margins / detention', () => {
+    expect(enemiesForFloor(0)).not.toContain(Tile.EnemyRedTank); // The Margins
+    expect(enemiesForFloor(1)).not.toContain(Tile.EnemyRedTank); // Detention
+    expect(enemiesForFloor(2)).toContain(Tile.EnemyRedTank); // The Box Fort
+    expect(enemiesForFloor(3)).toContain(Tile.EnemyRedTank); // The Last Page
+  });
+
+  it('rejects a room with an enemy not allowed in its area', () => {
+    const r = emptyRoom(1); // Detention — no red tanks here
+    r.tiles[2]![2] = Tile.EnemyRedTank;
+    r.tiles[5]![5] = Tile.Tear;
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/belong|Detention/i);
+  });
+
+  it('accepts the same red-tank room once its area is the box fort', () => {
+    const r = emptyRoom(2);
+    r.tiles[2]![2] = Tile.EnemyRedTank;
+    r.tiles[3]![6] = Tile.EnemyScribble;
+    r.tiles[8]![8] = Tile.Tear;
+    expect(validateRoom(r).ok).toBe(true);
+  });
+
+  it('every area lists at least one placeable enemy', () => {
+    for (const a of AREAS) expect(a.enemies.length).toBeGreaterThan(0);
   });
 
   it('cardboard does NOT count as a softlock wall (you can shoot through it)', () => {

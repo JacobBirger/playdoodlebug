@@ -8,12 +8,14 @@
 import { useMemo, useState } from 'react';
 import { trpc } from './trpc';
 import {
-  PAINTABLE_TILES,
+  AREAS,
   ROOM_COLS,
   ROOM_ROWS,
   Tile,
   deserializeRoom,
   emptyRoom,
+  isEnemyTile,
+  paintableTilesForFloor,
   serializeRoom,
   validateRoom,
   type AuthoredRoom,
@@ -32,6 +34,7 @@ const TILE_LABEL: Record<number, string> = {
   [Tile.EnemySpiral]: 'spiral turret',
   [Tile.EnemyPlane]: 'paper plane',
   [Tile.EnemySpitwad]: 'spitwad',
+  [Tile.EnemyRedTank]: 'red tank',
 };
 const TILE_FILL: Record<number, string> = {
   [Tile.Empty]: 'transparent',
@@ -45,6 +48,7 @@ const TILE_FILL: Record<number, string> = {
   [Tile.EnemySpiral]: '#46603a',
   [Tile.EnemyPlane]: '#46603a',
   [Tile.EnemySpitwad]: '#46603a',
+  [Tile.EnemyRedTank]: '#8c1d2c',
 };
 /** A short glyph drawn on enemy/tear tiles so they read apart in the grid. */
 const TILE_GLYPH: Record<number, string> = {
@@ -53,6 +57,7 @@ const TILE_GLYPH: Record<number, string> = {
   [Tile.EnemySpiral]: '✺',
   [Tile.EnemyPlane]: '➤',
   [Tile.EnemySpitwad]: '•',
+  [Tile.EnemyRedTank]: '▮',
 };
 
 export const RoomEditor = ({
@@ -82,17 +87,28 @@ export const RoomEditor = ({
   const validity = useMemo(() => validateRoom(room), [room]);
   const data = useMemo(() => serializeRoom(room), [room]);
   const tested = testedData === data; // must playtest THIS exact room before submitting
+  // the paint palette is gated by the chosen area (terrain + that area's allowed enemies)
+  const palette = useMemo(() => paintableTilesForFloor(room.floor), [room.floor]);
 
   const update = (next: AuthoredRoom): void => {
     setRoom(next);
     onChange(serializeRoom(next));
   };
 
+  // switch the area this room is built for; clear any now-disallowed enemies & reset the tool if needed
+  const setArea = (floor: number): void => {
+    if (floor === room.floor) return;
+    const allowed = new Set(paintableTilesForFloor(floor));
+    const tiles = room.tiles.map((r) => r.map((t) => (isEnemyTile(t) && !allowed.has(t) ? Tile.Empty : t)));
+    if (isEnemyTile(tool) && !allowed.has(tool)) setTool(Tile.Cardboard);
+    update({ tiles, floor });
+  };
+
   const paint = (x: number, y: number): void => {
     if (room.tiles[y]![x] === tool) return;
     const tiles = room.tiles.map((r) => r.slice());
     tiles[y]![x] = tool;
-    update({ tiles });
+    update({ ...room, tiles });
   };
 
   const submit = async (): Promise<void> => {
@@ -119,12 +135,26 @@ export const RoomEditor = ({
       <div className="editor-card">
         <h2 className="overlay-title">draw a room</h2>
         <p className="editor-hint">
-          paint the page, place at least one enemy and one tear (the exit — must be reachable), then
-          playtest &amp; submit. top-voted rooms enter the dungeon, credited to you.
+          pick the page you're drawing for, paint it, place at least one enemy and one tear (the exit
+          — must be reachable), then playtest &amp; submit. top-voted rooms enter the dungeon on that
+          page, credited to you.
         </p>
 
+        <div className="editor-areas" role="group" aria-label="area">
+          <span className="editor-areas-label">page:</span>
+          {AREAS.map((a) => (
+            <button
+              key={a.floor}
+              className={`tool ${room.floor === a.floor ? 'active' : ''}`}
+              onClick={() => setArea(a.floor)}
+            >
+              {a.name}
+            </button>
+          ))}
+        </div>
+
         <div className="editor-tools">
-          {PAINTABLE_TILES.map((t) => (
+          {palette.map((t) => (
             <button
               key={t}
               className={`tool ${tool === t ? 'active' : ''}`}
@@ -172,7 +202,7 @@ export const RoomEditor = ({
                   : 'tested — ready to submit')}
           </span>
           <div className="editor-actions">
-            <button className="btn ghost" onClick={() => update(emptyRoom())}>
+            <button className="btn ghost" onClick={() => update(emptyRoom(room.floor))}>
               clear
             </button>
             <button className="btn ghost" onClick={onClose}>

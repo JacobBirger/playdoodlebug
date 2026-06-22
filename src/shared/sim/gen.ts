@@ -75,4 +75,50 @@ export const generateDungeon = (seed: number): Dungeon => {
 /** Total enemy rooms across the run — the max possible depth score (5+7+9+11 = 32). */
 export const MAX_DEPTH = ENEMY_ROOMS_PER_FLOOR.reduce((a, b) => a + b, 0);
 
+// ───────────────────────────── INFINITE NOTEBOOK ─────────────────────────────
+
+/** Enemy stages per infinite section (the request: 9 random stages before the boss). */
+export const INFINITE_STAGES = 9;
+
+/** Three Item-room offers: a heal, a new gun, and a stat-up (resolved against the player's loadout
+ * at load time, like Barracks offers). Deterministic from the rng. */
+const rollItemOffers = (rng: Rng): Offer[] => {
+  const stat: Offer = { type: 'stat', stat: rng.pick(STAT_IDS) };
+  const pen: Offer = { type: 'pen', pen: rng.pick(OFFERABLE_PENS) };
+  return [{ type: 'heal' }, pen, stat];
+};
+
+/**
+ * One infinite "section": INFINITE_STAGES random enemy stages, then a boss, then an Item reward room.
+ * Each enemy room carries a random surface (so stages come from ANY area) and the section's overall
+ * difficulty index drives how many foes spawn (handled at spawn time via the room's `difficulty`).
+ * `section` is 0-based and only ever grows, so later sections are harder.
+ */
+export const buildInfiniteSection = (seed: number, section: number): FloorPlan => {
+  const rng = makeRng(seed);
+  const rooms: RoomPlan[] = [];
+  for (let i = 0; i < INFINITE_STAGES; i++) {
+    rooms.push({
+      kind: RoomKind.Enemy,
+      seed: rng.int(0xffffffff) >>> 0,
+      surface: rng.int(4), // any area's surface/palette
+      difficulty: section, // more enemies the deeper you are (see spawnFoes / foeCountInfinite)
+    });
+  }
+  rooms.push({
+    kind: RoomKind.Boss,
+    seed: rng.int(0xffffffff) >>> 0,
+    bossFloor: rng.int(4), // boss drawn from ANY area (its kind + base scaling)
+    difficulty: section,
+  });
+  rooms.push({
+    kind: RoomKind.Item,
+    seed: rng.int(0xffffffff) >>> 0,
+    surface: rng.int(4),
+    offers: rollItemOffers(rng),
+  });
+  // the section's own surface is just the first stage's, for the page-intro flavour
+  return { surface: rng.int(4), rooms };
+};
+
 export { Stat };

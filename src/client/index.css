@@ -158,6 +158,43 @@ body,
 .overlay-again:hover {
   background: var(--margin);
 }
+.overlay-again + .overlay-again {
+  margin-top: 8px;
+  background: var(--graphite);
+}
+
+/* ---- mode menu ---- */
+.menu-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.menu-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 12px 14px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.menu-mode:hover {
+  background: #fdeede;
+  border-color: var(--margin);
+}
+.menu-mode-name {
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 18px;
+  color: var(--ink);
+}
+.menu-mode-desc {
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--graphite);
+}
 
 /* ---- UGC: corner buttons + room editor + gallery ---- */
 .corner-btns {
@@ -216,6 +253,13 @@ body,
 }
 .gallery-votes {
   color: var(--margin);
+}
+.gallery-area {
+  font-size: 11px;
+  color: var(--graphite);
+  border: 1px solid var(--graphite);
+  border-radius: 3px;
+  padding: 0 4px;
 }
 .gallery-live {
   font-size: 11px;
@@ -378,6 +422,18 @@ body,
   color: var(--graphite);
   font-size: 14px;
   margin: 0 0 12px;
+}
+.editor-areas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.editor-areas-label {
+  color: var(--graphite);
+  font-size: 13px;
+  font-weight: bold;
 }
 .editor-tools {
   display: flex;

@@ -3,7 +3,7 @@
  * state only. Each boss looks distinct: an ink-blob, a turreted fort, a folded cootie-catcher, and
  * the kid's hand. hitFlash whitens the body briefly for hit feedback.
  */
-import { PALETTE } from '../../shared/palette';
+import { PALETTE, type PaletteKey } from '../../shared/palette';
 import { BossKind, type Boss } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
@@ -16,8 +16,49 @@ const bossName = (k: number): string => {
       return 'THE FORTRESS';
     case BossKind.CootieCatcher:
       return 'THE COOTIE-CATCHER';
+    case BossKind.CrayonWorm:
+      return 'THE CRAYON WORM';
     default:
       return 'THE HAND';
+  }
+};
+
+const crayonColour = (key: string): string => PALETTE[key as PaletteKey] ?? PALETTE.ink;
+
+const drawCrayonWorm = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // Each body is a chain of little crayons. Draw tail→head so the head (the weak point) reads on top.
+  for (const w of boss.worms) {
+    for (let i = w.segs.length - 1; i >= 0; i--) {
+      const seg = w.segs[i]!;
+      const head = i === 0;
+      const r = head ? 13 : 11;
+      // crayon barrel
+      ctx.fillStyle = head && boss.hitFlash > 0 ? '#ffffff' : crayonColour(seg.col);
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = head ? 2.4 : 1.8;
+      wcircle(ctx, b, seg.x, seg.y, r, head ? 2.2 : 1.6);
+      // paper wrapper band across the barrel
+      ctx.strokeStyle = PALETTE.paper;
+      ctx.lineWidth = 2;
+      wline(ctx, b, seg.x - r * 0.7, seg.y, seg.x + r * 0.7, seg.y, 1.2);
+    }
+    // a pointed crayon tip on the head, aimed the way it's travelling
+    const h = w.segs[0]!;
+    const tx = h.x + Math.cos(w.dir) * 16;
+    const ty = h.y + Math.sin(w.dir) * 16;
+    ctx.fillStyle = crayonColour(h.col);
+    ctx.beginPath();
+    ctx.moveTo(h.x + Math.cos(w.dir + 1.4) * 8, h.y + Math.sin(w.dir + 1.4) * 8);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(h.x + Math.cos(w.dir - 1.4) * 8, h.y + Math.sin(w.dir - 1.4) * 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.8;
+    wline(ctx, b, h.x, h.y, tx, ty, 1.4);
   }
 };
 
@@ -157,6 +198,9 @@ export const drawBoss = (
       break;
     case BossKind.Hand:
       drawHand(ctx, b, boss);
+      break;
+    case BossKind.CrayonWorm:
+      drawCrayonWorm(ctx, b, boss);
       break;
   }
 

@@ -9,7 +9,7 @@
  *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
  */
 import type { Rng } from './rng';
-import { BOSS_BASE_HP, PLAYER } from './constants';
+import { BOSS_BASE_HP, PLAYER, WORM, foeBaseHp } from './constants';
 import {
   Boss,
   BossKind,
@@ -19,16 +19,26 @@ import {
   GameState,
   PenId,
   type Foe,
+  type WormBody,
 } from './types';
 import { setCell, cellAt } from './world';
+
+/** Crayon barrel colours for THE CRAYON WORM — PALETTE keys cycled along a body so it reads as a
+ * box of crayons. Only existing palette colours (the Aesthetic Contract) are used. */
+const CRAYON_COLS = ['crimson', 'scorch', 'margin', 'foe', 'ink', 'board'] as const;
 
 /** HP = base × floor (1-indexed). design §11. */
 export const bossHp = (floor: number): number => BOSS_BASE_HP * (floor + 1);
 
-const bossKindForFloor = (floor: number): BossKindId => {
+/**
+ * The boss kind for an area `floor`. Floor/section 1 (index 0) rolls a deterministic 50/50 between
+ * THE BLOT and the alternative THE CRAYON WORM — the roll is drawn from the boss room's own seeded
+ * rng so it's identical for everyone on a given seed (the Daily Doodle promise still holds).
+ */
+const bossKindForFloor = (floor: number, rng: Rng): BossKindId => {
   switch (floor) {
     case 0:
-      return BossKind.Blot;
+      return rng.next() < 0.5 ? BossKind.Blot : BossKind.CrayonWorm;
     case 1:
       return BossKind.Fortress;
     case 2:
@@ -50,6 +60,7 @@ const fireBullet = (s: GameState, x: number, y: number, ang: number, speed: numb
     pen: PenId.Pencil,
     pierce: 0,
     bounced: false,
+    boxBounced: false,
   });
 };
 
@@ -65,15 +76,54 @@ const addFoe = (s: GameState, kind: number, x: number, y: number, rng: Rng): voi
     fire: 40 + rng.range(0, 60),
     phase: rng.range(0, Math.PI * 2),
     shielded: false,
+    marked: false,
+    hp: foeBaseHp(kind),
     dead: false,
   });
 };
 
-export const spawnBoss = (s: GameState, floor: number): void => {
-  const kind = bossKindForFloor(floor);
+/**
+ * Build one worm body of `segLen` crayon links, head at (hx,hy) heading `dir`, laid out straight
+ * behind the head so it follows cleanly on the first ticks. `colStart` cycles the crayon colours so a
+ * split worm keeps a coherent stripe rather than re-randomising.
+ */
+const makeWormBody = (
+  hx: number,
+  hy: number,
+  dir: number,
+  segLen: number,
+  hp: number,
+  colStart: number
+): WormBody => {
+  const segs = [];
+  for (let i = 0; i < segLen; i++) {
+    segs.push({
+      x: hx - Math.cos(dir) * WORM.spacing * i,
+      y: hy - Math.sin(dir) * WORM.spacing * i,
+      col: CRAYON_COLS[(colStart + i) % CRAYON_COLS.length]!,
+    });
+  }
+  // Seed the trail with a DENSE straight tail (one entry per `speed` px travelled) so tail links map
+  // to the right lag from frame one — otherwise they collapse onto the oldest point until the buffer
+  // fills. Trail index for link i is round(i*spacing/speed), so we need that many entries behind it.
+  const trail = [];
+  const need = Math.min(WORM.trailLen, Math.ceil((segLen * WORM.spacing) / WORM.speed) + 1);
+  for (let k = 0; k < need; k++) {
+    trail.push({ x: hx - Math.cos(dir) * WORM.speed * k, y: hy - Math.sin(dir) * WORM.speed * k });
+  }
+  return { segs, hp, dir, turn: WORM.turnEvery, trail };
+};
+
+/**
+ * Spawn the boss for a given area `floor` (its kind + base HP). `extraScale` (0 in Daily) bumps HP for
+ * INFINITE NOTEBOOK: each section's boss is tougher than the last (HP grows with the section index).
+ * `rng` (the room's seeded rng) only matters for floor 0, where the boss kind is rolled (Blot/Worm).
+ */
+export const spawnBoss = (s: GameState, floor: number, rng: Rng, extraScale = 0): void => {
+  const kind = bossKindForFloor(floor, rng);
   const cx = (s.cols / 2) * s.cell;
   const cy = (s.rows / 2) * s.cell;
-  const hp = bossHp(floor);
+  const hp = bossHp(floor) + BOSS_BASE_HP * extraScale;
 
   const boss: Boss = {
     kind,
@@ -86,13 +136,21 @@ export const spawnBoss = (s: GameState, floor: number): void => {
     phase: 0,
     fire: 60,
     hitFlash: 0,
+    flameCd: 0,
     turrets: [],
     facets: [],
+    worms: [],
     field: 0,
     dead: false,
   };
 
-  if (kind === BossKind.Fortress) {
+  if (kind === BossKind.CrayonWorm) {
+    // a single roaming worm in the upper arena; head is the weak point, splits when killed
+    boss.x = cx;
+    boss.y = s.rows * s.cell * 0.3;
+    boss.r = WORM.headR;
+    boss.worms = [makeWormBody(boss.x, boss.y, Math.PI / 2, WORM.startSegs, hp, 0)];
+  } else if (kind === BossKind.Fortress) {
     // four cardboard turrets around the core; the core is shielded while any survive
     const positions = [
       [cx - s.cell * 4, cy - s.cell * 2],
@@ -120,9 +178,14 @@ export const spawnBoss = (s: GameState, floor: number): void => {
   s.foes = [];
 };
 
-/** Is the boss currently damageable by a player bullet hitting it at (bx,by)? */
+/**
+ * Is the boss's CORE (boss.x/y body circle) currently damageable by a bullet/flame? The Fortress core
+ * is shielded until its turrets fall. THE CRAYON WORM has no central core — its only weak points are
+ * the per-body heads (handled in hitBoss), so the generic body/flame collision must skip it.
+ */
 export const bossVulnerable = (boss: Boss): boolean => {
   if (boss.kind === BossKind.Fortress) return boss.turrets.every((t) => t.dead);
+  if (boss.kind === BossKind.CrayonWorm) return false;
   return true;
 };
 
@@ -231,6 +294,106 @@ const stepHand = (s: GameState, boss: Boss, rng: Rng): void => {
   }
 };
 
+/**
+ * Move one worm body: steer the head toward its heading (periodically re-rolled with a bias toward
+ * the player), bounce off the arena bounds, push the new head onto the trail, then lay each tail link
+ * along the trail at a fixed spacing so the body follows the head with lag (the slither).
+ */
+const stepWormBody = (s: GameState, w: WormBody, rng: Rng): void => {
+  const p = s.player;
+  const head = w.segs[0]!;
+
+  w.turn--;
+  if (w.turn <= 0) {
+    w.turn = WORM.turnEvery;
+    // bias the new heading toward the player, then add deterministic jitter
+    const toP = Math.atan2(p.y - head.y, p.x - head.x);
+    w.dir = toP + rng.range(-WORM.turnJitter, WORM.turnJitter);
+  }
+
+  // steer current heading toward dir, then advance
+  let hx = head.x + Math.cos(w.dir) * WORM.speed;
+  let hy = head.y + Math.sin(w.dir) * WORM.speed;
+  // bounce off the arena edges (a margin in from the walls) so the worm stays on the page
+  const pad = WORM.headR + s.cell * 0.5;
+  const maxX = s.cols * s.cell - pad;
+  const maxY = s.rows * s.cell - pad;
+  if (hx < pad || hx > maxX) {
+    w.dir = Math.PI - w.dir;
+    hx = Math.min(maxX, Math.max(pad, hx));
+  }
+  if (hy < pad || hy > maxY) {
+    w.dir = -w.dir;
+    hy = Math.min(maxY, Math.max(pad, hy));
+  }
+  head.x = hx;
+  head.y = hy;
+
+  // record head history; tail links sample it at increasing lag for a smooth follow
+  w.trail.unshift({ x: hx, y: hy });
+  if (w.trail.length > WORM.trailLen) w.trail.pop();
+  for (let i = 1; i < w.segs.length; i++) {
+    const idx = Math.min(w.trail.length - 1, Math.round((i * WORM.spacing) / WORM.speed));
+    const t = w.trail[idx]!;
+    w.segs[i]!.x = t.x;
+    w.segs[i]!.y = t.y;
+  }
+
+  // every crayon link does contact damage (i-frame gated, like the other bosses' bodies)
+  if (p.hp > 0 && p.inv <= 0) {
+    for (const seg of w.segs) {
+      if (Math.hypot(p.x - seg.x, p.y - seg.y) < WORM.segR + p.r) {
+        p.hp--;
+        p.inv = PLAYER.invFrames;
+        break;
+      }
+    }
+  }
+};
+
+const stepCrayonWorm = (s: GameState, boss: Boss, rng: Rng): void => {
+  for (const w of boss.worms) stepWormBody(s, w, rng);
+  // keep the shared health bar honest: total HP is the sum across surviving bodies
+  boss.hp = boss.worms.reduce((sum, w) => sum + Math.max(0, w.hp), 0);
+  // mirror the lead head onto the boss core (for the health-bar label position etc.)
+  const lead = boss.worms[0]?.segs[0];
+  if (lead) {
+    boss.x = lead.x;
+    boss.y = lead.y;
+  }
+  if (boss.worms.length === 0) boss.dead = true;
+};
+
+/**
+ * Damage the head of worm body `w` (the only weak point). At/below 0 hp a body that is still long
+ * enough SPLITS into two shorter, softer worms (Larry Jr.); a too-short body simply dies. Returns the
+ * post-hit body list to install back on the boss. Deterministic via the passed rng.
+ */
+export const damageWormHead = (boss: Boss, w: WormBody, rng: Rng): void => {
+  w.hp -= 1;
+  boss.hitFlash = 9;
+  if (w.hp > 0) return;
+
+  const i = boss.worms.indexOf(w);
+  if (i < 0) return;
+  if (w.segs.length >= WORM.minSplitSegs) {
+    // cut the chain in two; each half becomes its own worm heading apart, with ~half the hp
+    const mid = Math.floor(w.segs.length / 2);
+    const front = w.segs.slice(0, mid);
+    const back = w.segs.slice(mid);
+    const half = Math.max(1, Math.ceil(WORM.startSegs / 4));
+    const fh = front[0]!;
+    const bh = back[0]!;
+    const a = makeWormBody(fh.x, fh.y, rng.range(0, Math.PI * 2), front.length, half, 0);
+    const b = makeWormBody(bh.x, bh.y, rng.range(0, Math.PI * 2), back.length, half, mid);
+    boss.worms.splice(i, 1, a, b);
+  } else {
+    // too short to split — this worm dies
+    boss.worms.splice(i, 1);
+  }
+  if (boss.worms.length === 0) boss.dead = true;
+};
+
 /** Advance the active boss one tick. Caller guarantees boss is present and alive, player alive. */
 export const stepBoss = (s: GameState, rng: Rng): void => {
   const boss = s.boss;
@@ -249,11 +412,19 @@ export const stepBoss = (s: GameState, rng: Rng): void => {
     case BossKind.Hand:
       stepHand(s, boss, rng);
       break;
+    case BossKind.CrayonWorm:
+      stepCrayonWorm(s, boss, rng);
+      break;
   }
 
-  // boss body touches the player
+  // boss body touches the player — the worm handles its own per-segment contact in its step.
   const p = s.player;
-  if (p.hp > 0 && p.inv <= 0 && Math.hypot(p.x - boss.x, p.y - boss.y) < boss.r + p.r) {
+  if (
+    boss.kind !== BossKind.CrayonWorm &&
+    p.hp > 0 &&
+    p.inv <= 0 &&
+    Math.hypot(p.x - boss.x, p.y - boss.y) < boss.r + p.r
+  ) {
     p.hp--;
     p.inv = PLAYER.invFrames;
   }

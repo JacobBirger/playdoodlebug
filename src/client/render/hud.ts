@@ -4,8 +4,8 @@
  * Overlays (title, Barracks, crumpled, won) stay quiet and disciplined per the contract.
  */
 import { PALETTE } from '../../shared/palette';
-import { PENS, clipSize, reloadFrames } from '../../shared/sim/constants';
-import { PenId, Stat, RoomKind, type GameState, type Offer, type Player } from '../../shared/sim/types';
+import { PENS } from '../../shared/sim/constants';
+import { PenId, Stat, RoomKind, Mode, type GameState, type Offer } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wline } from './doodle';
 
@@ -26,42 +26,11 @@ const STAT_LABEL: Record<number, string> = {
   [Stat.Reload]: 'reload',
 };
 
-const penColor = (key: string): string => (key === 'scorch' ? PALETTE.scorch : PALETTE.graphite);
-
-/** PENCIL ammo: a row of lead pips when loaded, or a depleting "reloading…" bar mid-reload. */
-const drawAmmo = (ctx: CanvasRenderingContext2D, p: Player, clip: number): void => {
-  const y = 86;
-  if (p.reload > 0) {
-    // reloading bar (fills back up as the reload completes)
-    const total = reloadFrames(p.stats[Stat.Reload] ?? 0);
-    const frac = 1 - p.reload / total;
-    ctx.fillStyle = PALETTE.graphite;
-    ctx.font = '12px "Patrick Hand"';
-    ctx.fillText('reloading', 12, y + 4);
-    const bx = 78;
-    const bw = 90;
-    ctx.strokeStyle = PALETTE.graphite;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx, y - 7, bw, 9);
-    ctx.fillStyle = PALETTE.scorch;
-    ctx.fillRect(bx, y - 7, bw * frac, 9);
-    return;
-  }
-  // lead pips
-  ctx.fillStyle = PALETTE.graphite;
-  ctx.font = '12px "Patrick Hand"';
-  ctx.fillText('lead', 12, y + 4);
-  const max = Math.round(clip);
-  for (let i = 0; i < max; i++) {
-    const px = 48 + i * 9;
-    if (px > 48 + 18 * 9) break; // don't overflow with huge clips
-    ctx.fillStyle = i < p.ammo ? PALETTE.ink : 'rgba(31,42,82,0.2)';
-    ctx.fillRect(px, y - 6, 5, 9);
-  }
-};
+const penColor = (key: string): string =>
+  key === 'scorch' ? PALETTE.scorch : key === 'laser' ? PALETTE.laser : PALETTE.graphite;
 
 const offerLabel = (o: Offer): string =>
-  o.type === 'pen' ? PENS[o.pen].name : `+1 ${STAT_LABEL[o.stat]}`;
+  o.type === 'pen' ? PENS[o.pen].name : o.type === 'heal' ? '+1 armour' : `+1 ${STAT_LABEL[o.stat]}`;
 
 export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): void => {
   const p = s.player;
@@ -100,15 +69,15 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   ctx.font = '13px "Patrick Hand"';
   const bounce = (p.stats[Stat.Bounce] ?? 0) + g.bounces;
   ctx.fillText(p.gun === PenId.Pencil ? `ricochet ×${bounce}` : g.blurb, 12, 68);
-  // PENCIL ammo indicator: a row of "lead" pips, or a reloading bar
-  if (p.gun === PenId.Pencil) {
-    drawAmmo(ctx, p, clipSize(p.stats[Stat.ClipSize] ?? 0));
-  }
+  // PENCIL clip status (pips while shooting / reloading bar) now floats above the tank — see
+  // drawTankAmmo in render/tank.ts — so it's deliberately not repeated here in the corner.
 
-  // only show the swap hint once you carry a second pen
-  const other = p.pens.find((pen) => pen !== p.gun);
-  if (other !== undefined) ctx.fillText(`[Q] swap → ${PENS[other].name}`, 12, 104);
-  else ctx.fillText('one pen — find another in a barracks', 12, 104);
+  // swap hint: Q cycles to the NEXT held pen (the one after the active one in the list)
+  if (p.pens.length > 1) {
+    const next = p.pens[(p.pens.indexOf(p.gun) + 1) % p.pens.length]!;
+    const more = p.pens.length > 2 ? `  (${p.pens.length} pens)` : '';
+    ctx.fillText(`[Q] swap → ${PENS[next].name}${more}`, 12, 104);
+  } else ctx.fillText('one pen — find another in a barracks', 12, 104);
 
   // compact stat readout (only non-zero), bottom-left
   ctx.font = '12px "Patrick Hand"';
@@ -129,20 +98,26 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   if (parts.length) ctx.fillText(parts.join('   '), 12, s.rows * s.cell - 12);
 
   // page + room, top-right
+  const infinite = s.mode === Mode.Infinite;
   ctx.textAlign = 'right';
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '16px "Gloria Hallelujah"';
-  ctx.fillText(FLOOR_NAMES[s.floor] ?? `Floor ${s.floor + 1}`, w - 12, 24);
+  const pageName = infinite
+    ? `Infinite Notebook · §${s.floor + 1}`
+    : (FLOOR_NAMES[s.floor] ?? `Floor ${s.floor + 1}`);
+  ctx.fillText(pageName, w - 12, 24);
   ctx.fillStyle = PALETTE.graphite;
   ctx.font = '12px "Patrick Hand"';
   const kindLabel =
     s.roomKind === RoomKind.Barracks
       ? 'barracks'
-      : s.roomKind === RoomKind.Boss
-        ? 'boss'
-        : `room ${s.roomIndex + 1}`;
+      : s.roomKind === RoomKind.Item
+        ? 'reward'
+        : s.roomKind === RoomKind.Boss
+          ? 'boss'
+          : `room ${s.roomIndex + 1}`;
   ctx.fillText(`${kindLabel}   ·   depth ${s.depth}`, w - 12, 42);
-  if (s.roomKind !== RoomKind.Barracks) {
+  if (s.roomKind !== RoomKind.Barracks && s.roomKind !== RoomKind.Item) {
     ctx.fillText('foes left: ' + s.foes.length, w - 12, 60);
   }
   ctx.textAlign = 'left';
@@ -231,35 +206,25 @@ export const drawTitle = (ctx: CanvasRenderingContext2D, w: number, h: number): 
   ctx.textAlign = 'left';
 };
 
-/** Barracks: three sticky-notes, pick one with 1/2/3 (design §9). */
-export const drawBarracks = (
+const NOTE_COLORS = ['#f7e98e', '#bfe3c0', '#f3c0c8'];
+
+/** Draw a row of numbered sticky-notes (the Barracks card layout), one per card. */
+const drawNotes = (
   ctx: CanvasRenderingContext2D,
-  b: Boil,
   w: number,
   h: number,
-  offers: Offer[]
+  cards: { tag: string; label: string }[]
 ): void => {
-  ctx.fillStyle = 'rgba(243,239,225,.55)';
-  ctx.fillRect(0, 0, w, h);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.ink;
-  ctx.font = '26px "Gloria Hallelujah"';
-  ctx.fillText('the desk drawer', w / 2, 64);
-  ctx.font = '14px "Patrick Hand"';
-  ctx.fillStyle = PALETTE.graphite;
-  ctx.fillText('peel one sticky-note — press 1, 2 or 3', w / 2, 90);
-
   const noteW = 150;
   const gap = 28;
-  const total = offers.length * noteW + (offers.length - 1) * gap;
+  const total = cards.length * noteW + (cards.length - 1) * gap;
   let x = (w - total) / 2;
   const y = h / 2 - 70;
-  const noteColors = ['#f7e98e', '#bfe3c0', '#f3c0c8'];
-  offers.forEach((o, i) => {
+  cards.forEach((c, i) => {
     ctx.save();
     ctx.translate(x + noteW / 2, y + 70);
     ctx.rotate((i - 1) * 0.04);
-    ctx.fillStyle = noteColors[i % noteColors.length]!;
+    ctx.fillStyle = NOTE_COLORS[i % NOTE_COLORS.length]!;
     ctx.fillRect(-noteW / 2, -70, noteW, 140);
     ctx.strokeStyle = PALETTE.graphite;
     ctx.lineWidth = 1.5;
@@ -268,14 +233,63 @@ export const drawBarracks = (
     ctx.font = '34px "Gloria Hallelujah"';
     ctx.fillText(`${i + 1}`, 0, -28);
     ctx.font = '18px "Gloria Hallelujah"';
-    ctx.fillText(o.type === 'pen' ? 'PEN' : 'STAT', 0, 6);
+    ctx.fillText(c.tag, 0, 6);
     ctx.font = '15px "Patrick Hand"';
-    const label = offerLabel(o);
-    ctx.fillText(label, 0, 38);
+    ctx.fillText(c.label, 0, 38);
     ctx.restore();
-    void b;
     x += noteW + gap;
   });
+};
+
+/** Barracks: three sticky-notes, pick one with 1/2/3 (design §9). When a 4th pen is taken on a full
+ * loadout, the same screen flips to "which pen do you drop?" (pick the held pen to replace). */
+export const drawBarracks = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  w: number,
+  h: number,
+  s: GameState
+): void => {
+  void b;
+  ctx.fillStyle = 'rgba(243,239,225,.55)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '26px "Gloria Hallelujah"';
+
+  if (s.pendingPen !== null) {
+    // drop-a-pen step
+    ctx.fillText('the drawer is full', w / 2, 64);
+    ctx.font = '14px "Patrick Hand"';
+    ctx.fillStyle = PALETTE.graphite;
+    ctx.fillText(
+      `make room for the ${PENS[s.pendingPen].name} — press 1, 2 or 3 to drop a pen`,
+      w / 2,
+      90
+    );
+    drawNotes(
+      ctx,
+      w,
+      h,
+      s.player.pens.map((pen) => ({ tag: 'DROP', label: PENS[pen].name }))
+    );
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  const isItem = s.roomKind === RoomKind.Item;
+  ctx.fillText(isItem ? 'a reward, torn from the page' : 'the desk drawer', w / 2, 64);
+  ctx.font = '14px "Patrick Hand"';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.fillText('peel one sticky-note — press 1, 2 or 3', w / 2, 90);
+  const tagFor = (o: Offer): string =>
+    o.type === 'pen' ? 'PEN' : o.type === 'heal' ? 'HEAL' : 'STAT';
+  drawNotes(
+    ctx,
+    w,
+    h,
+    s.offers.map((o) => ({ tag: tagFor(o), label: offerLabel(o) }))
+  );
   ctx.textAlign = 'left';
 };
 

@@ -8,8 +8,14 @@ This file covers the **game** and the conventions specific to it.
 
 DOODLEBUG: a top-down tank roguelike that runs inside a Reddit post (Devvit Web). Hand-drawn
 ballpoint-on-graph-paper aesthetic. Drive (WASD/twin-stick), aim (mouse/touch), clear rooms of
-one-hit enemies → a tear opens → next room. 4 floors (5/7/9/11 enemy rooms) + a Barracks + a boss
-each. Daily shared seed + Redis leaderboards; players author & vote on community rooms.
+(mostly) one-hit enemies → a tear opens → next room.
+
+Two game modes (chosen from a menu, `state.ts` `Mode`):
+- **Daily** — the fixed 4 floors (5/7/9/11 enemy rooms) + a Barracks + a boss each. Daily shared
+  seed + Redis leaderboards; players author & vote on community rooms injected into the run.
+- **Infinite Notebook** — endless: a section = 9 random stages → boss → an Item reward room
+  (heal/new-gun/stat-up), repeating & escalating forever. Sections are generated on demand
+  (`gen.ts` `buildInfiniteSection`); the run only ends on death and reveals max depth. No leaderboard.
 
 The design source of truth is `../DOODLEBUG-design.md`; the running decision log is `../NOTES.md`.
 
@@ -51,8 +57,10 @@ Consequences — when editing `shared/sim/`:
 - TS is strict with `noUncheckedIndexedAccess`, `noUnused*`, `exactOptionalPropertyTypes`. Index
   access needs `!`/guards; optional fields that may receive `undefined` must be typed `x?: T | undefined`.
 - **Never cast types.** Prefer type aliases over interfaces. Named exports over default.
-- Stable enum-like ids (`Cell`, `PenId`, `Stat`, `FoeKind`, `BossKind`, room `Tile`) are
-  **append-only** — they're serialized into Redis (saved rooms, builds) and seeds. Never renumber.
+- Stable enum-like ids (`Cell`, `PenId`, `Stat`, `FoeKind`, `BossKind`, `Mode`, `RoomKind`, room
+  `Tile`) are **append-only** — they're serialized into Redis (saved rooms, builds) and seeds and
+  into the community-room data string. Never renumber. (Community room data is `"<floor>|<rows>"`;
+  legacy strings without the `<floor>|` prefix parse as the default area — see `shared/room.ts`.)
 - All gameplay numbers live in `shared/sim/constants.ts` — tune balance there, keep magic numbers
   out of logic.
 - `eslint` is run via npm with a single-quoted glob that needs a real shell to expand. From Git Bash
@@ -63,7 +71,7 @@ Consequences — when editing `shared/sim/`:
 ```
 npm run type-check    # tsc --build — the real gate (vitest has typecheck disabled)
 npx eslint "src/**/*.ts" "src/**/*.tsx"
-npm test              # vitest run — 60+ headless sim tests
+npm test              # vitest run — 100+ headless sim tests
 npm run build         # vite build (client + server)
 npm run dev           # devvit playtest — live on the test sub (HUMAN: needs Reddit auth)
 ```
@@ -73,13 +81,21 @@ local build — those are human verification steps.
 
 ## Where things live
 
-- Floors/rooms/Barracks/boss generation: `sim/gen.ts`; run flow + room loading: `sim/state.ts`.
-- The master step + all combat/terrain/fire/pen/stat logic: `sim/update.ts`.
-- Enemies: `sim/foes.ts` (7 kinds). Bosses: `sim/boss.ts` (4, HP = base × floor).
-- Pens fire from a magazine model for PENCIL only (ammo/reload on the player; `constants.ts`).
-- Community rooms: model+validation (incl. reachability/softlock + author-placed tear) in
-  `shared/room.ts`; injection in `sim/ugc.ts`; storage/voting in `server/core/rooms.ts`; UI in
-  `client/RoomEditor.tsx` + `RoomGallery.tsx`.
+- Daily dungeon + Infinite section generation, Barracks/Item offers, boss plans: `sim/gen.ts`; run
+  flow + room loading + offer/heal application + on-demand infinite sections: `sim/state.ts`.
+- The master step + all combat/terrain/fire/pen/stat logic + the laser hitscan/mark/detonate:
+  `sim/update.ts`.
+- Enemies: `sim/foes.ts` (9 `FoeKind`s; most 1 HP, the black tank is 2 and has a tactical lead/
+  kite/dodge AI — all rng-driven & deterministic). Bosses: `sim/boss.ts` (4 kinds, HP = base ×
+  floor, +per-section scaling in Infinite).
+- Pens (`PenId`, 5): PENCIL & ERASER fire from a magazine (clip/reload on the player); SCORCH is a
+  held fuel meter; LASER is a no-damage hitscan beam that marks foes for bullet-triggered detonation.
+  All numbers in `constants.ts`.
+- Community rooms: model + (de)serialization (area-tagged `"<floor>|<rows>"`) + validation (incl.
+  reachability/softlock, author-placed tear, per-area enemy allow-list) in `shared/room.ts`;
+  injection (area-matched to the floor) in `sim/ugc.ts` + `sim/state.ts`; storage/voting in
+  `server/core/rooms.ts`; UI (area picker + gated palette) in `client/RoomEditor.tsx` +
+  `RoomGallery.tsx`.
 - Render primitives ("boil" hand-drawn jitter): `client/render/doodle.ts`; everything else in
   `client/render/`. Palette: `shared/palette.ts` (the only colours allowed).
 

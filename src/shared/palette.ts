@@ -15,6 +15,9 @@ export const PALETTE = {
   tape: '#d8d2b6', // masking tape (steel)
   scorch: '#e2622a',
   foe: '#46603a', // army-doodle green
+  crimson: '#8c1d2c', // dark Harvard red — the RED TANK enemy
+  laser: '#ff3b30', // bright laser-pointer red — the LASER POINTER beam & enemy marks
+  coal: '#1a1a1a', // near-black ballpoint — the BLACK TANK enemy
 } as const;
 
 export type PaletteKey = keyof typeof PALETTE;

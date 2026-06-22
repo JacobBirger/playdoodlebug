@@ -1,6 +1,7 @@
 /**
  * Input collector: turns raw DOM events into the sim's plain Input value each frame.
- * Desktop: WASD/arrows drive, mouse aims, click/space fires, Q/R/1-3 for swap/restart/pick.
+ * Desktop: WASD/arrows drive, mouse aims, click/space fires, Q swaps, R reloads (and restarts on
+ * the death screen), 1-3 pick in the barracks.
  * Touch (mobile twin-stick): the LEFT half of the screen is a virtual move stick (drag from the
  * touch origin), the RIGHT half aims the turret and fires while held.
  *
@@ -26,6 +27,7 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   let aimY = 0;
   let swapLatched = false;
   let restartLatched = false;
+  let reloadLatched = false;
   let pickLatched: 0 | 1 | 2 | 3 = 0;
   let started = false;
 
@@ -43,7 +45,12 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
     keys[k] = true;
     if (k === ' ') e.preventDefault();
     if (k === 'q') swapLatched = true;
-    if (k === 'r') restartLatched = true;
+    // R does double duty: reload mid-run (PENCIL), or restart on the death screen. The sim consumes
+    // each in a different phase, so latching both is safe.
+    if (k === 'r') {
+      restartLatched = true;
+      reloadLatched = true;
+    }
     if (k === '1') pickLatched = 1;
     if (k === '2') pickLatched = 2;
     if (k === '3') pickLatched = 3;
@@ -156,12 +163,14 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
         fire: !!keys[' '] || touchFiring,
         swap: swapLatched,
         restart: restartLatched,
+        reload: reloadLatched,
         pick: pickLatched,
         aimX,
         aimY,
       };
       swapLatched = false;
       restartLatched = false;
+      reloadLatched = false;
       pickLatched = 0;
       return input;
     },

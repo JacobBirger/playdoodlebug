@@ -6,10 +6,10 @@ import { PALETTE } from '../../shared/palette';
 import type { GameState } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wcircle } from './doodle';
-import { Phase } from '../../shared/sim/types';
+import { Phase, PenId } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
-import { drawFoe, drawTank } from './tank';
+import { drawFoe, drawTank, drawTankAmmo, drawTankFuel } from './tank';
 import { drawBoss } from './boss';
 import {
   drawHUD,
@@ -20,7 +20,7 @@ import {
   drawFloorIntro,
   drawRoomCredit,
 } from './hud';
-import { PLAYER, FLOOR_INTRO_FRAMES } from '../../shared/sim/constants';
+import { PLAYER, FLOOR_INTRO_FRAMES, usesMagazine } from '../../shared/sim/constants';
 
 const partColor = (key: string): string => {
   switch (key) {
@@ -103,6 +103,9 @@ export const renderScene = (
       ctx.arc(bl.x, bl.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
     } else {
+      // a box-bounced PENCIL shot is drawn lighter — the tell that it's spent its ricochet and the
+      // next thing it touches will destroy it.
+      ctx.globalAlpha = bl.boxBounced ? 0.45 : 1;
       ctx.strokeStyle = PALETTE.graphite;
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
@@ -110,9 +113,35 @@ export const renderScene = (
       ctx.moveTo(bl.x - bl.vx * 1.3, bl.y - bl.vy * 1.3);
       ctx.lineTo(bl.x, bl.y);
       ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
   ctx.lineCap = 'butt';
+
+  // LASER POINTER beam (thin bright-red line + a hot core), drawn under foes so the mark reads on top
+  if (s.laser) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = PALETTE.laser;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(s.laser.x1, s.laser.y1);
+    ctx.lineTo(s.laser.x2, s.laser.y2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(s.laser.x1, s.laser.y1);
+    ctx.lineTo(s.laser.x2, s.laser.y2);
+    ctx.stroke();
+    // the dot where it lands
+    ctx.fillStyle = PALETTE.laser;
+    ctx.beginPath();
+    ctx.arc(s.laser.x2, s.laser.y2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // boss (under foes/player so adds read on top)
   if (s.boss && !s.boss.dead) drawBoss(ctx, b, s.boss, w, h);
@@ -143,13 +172,17 @@ export const renderScene = (
         PLAYER.startHp - s.player.hp,
         s.player.stats
       );
+      // magazine clip status floated above the tank (pips while shooting, bar while reloading)
+      if (usesMagazine(s.player.gun)) drawTankAmmo(ctx, s.player, s.player.x, s.player.y);
+      // SCORCH fuel meter floated above the tank
+      else if (s.player.gun === PenId.Scorch) drawTankFuel(ctx, s.player, s.player.x, s.player.y);
     }
   }
 
   drawHUD(ctx, b, s);
   if (s.roomAuthor && s.phase === Phase.Playing) drawRoomCredit(ctx, w, s.roomAuthor);
   if (!flags.started) drawTitle(ctx, w, h);
-  else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s.offers);
+  else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s);
   else if (s.phase === Phase.Won && !flags.suppressEndText) drawWon(ctx, w, h);
   else if (s.phase === Phase.Dead && !flags.suppressEndText) drawGameOver(ctx, w, h, s.depth);
   else if (s.floorIntro > 0) drawFloorIntro(ctx, w, h, s.floor, s.floorIntro, FLOOR_INTRO_FRAMES);

@@ -5,7 +5,7 @@
  */
 import type { Rng } from './rng';
 import { Cell, isSolidCell, type CellId, type GameState } from './types';
-import { CELL } from './constants';
+import { CELL, CARD_HP } from './constants';
 
 /** Cell at grid coords; out-of-bounds reads as Tape (solid border) like the demo. */
 export const cellAt = (s: GameState, cx: number, cy: number): CellId => {
@@ -54,10 +54,10 @@ export const moveCircle = (
 
 export const cardKey = (cx: number, cy: number): string => `${cx},${cy}`;
 
-/** Damage a cardboard cell by one stage. Returns true if it broke this hit. */
+/** Damage a cardboard cell by one stage. Returns true if it broke this hit. (Boxes take 3 hits.) */
 export const hitCard = (s: GameState, cx: number, cy: number): boolean => {
   const k = cardKey(cx, cy);
-  const hp = (s.cardHp[k] ?? 2) - 1;
+  const hp = (s.cardHp[k] ?? CARD_HP) - 1;
   if (hp <= 0) {
     s.grid[cy]![cx] = Cell.Empty;
     delete s.cardHp[k];

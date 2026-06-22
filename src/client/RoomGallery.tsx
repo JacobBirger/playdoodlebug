@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { trpc } from './trpc';
-import { ROOM_COLS, ROOM_ROWS, Tile, deserializeRoom } from '../shared/room';
+import { AREAS, ROOM_COLS, ROOM_ROWS, Tile, deserializeRoom, roomFloor } from '../shared/room';
 import type { CommunityRoom } from '../shared/room';
 import type { TankBuild } from '../shared/daily';
 
@@ -24,7 +24,11 @@ const TILE_FILL: Record<number, string> = {
   [Tile.EnemySpiral]: '#46603a',
   [Tile.EnemyPlane]: '#46603a',
   [Tile.EnemySpitwad]: '#46603a',
+  [Tile.EnemyRedTank]: '#8c1d2c',
 };
+
+const areaName = (data: string): string =>
+  AREAS.find((a) => a.floor === roomFloor(data))?.name ?? '';
 
 const Preview = ({ data }: { data: string }) => {
   const room = deserializeRoom(data);
@@ -103,6 +107,7 @@ export const RoomGallery = ({ onClose }: { onClose: () => void }) => {
               <Preview data={r.data} />
               <div className="gallery-meta">
                 <span className="gallery-author">u/{r.author}</span>
+                <span className="gallery-area">{areaName(r.data)}</span>
                 <span className="gallery-votes">{r.votes} ▲</span>
                 {r.approved && <span className="gallery-live">in rotation</span>}
                 <div className="gallery-vote">
