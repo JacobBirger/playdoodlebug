@@ -86,8 +86,11 @@ local build — those are human verification steps.
 - The master step + all combat/terrain/fire/pen/stat logic + the laser hitscan/mark/detonate:
   `sim/update.ts`.
 - Enemies: `sim/foes.ts` (9 `FoeKind`s; most 1 HP, the black tank is 2 and has a tactical lead/
-  kite/dodge AI — all rng-driven & deterministic). Bosses: `sim/boss.ts` (4 kinds, HP = base ×
-  floor, +per-section scaling in Infinite).
+  kite/dodge AI — all rng-driven & deterministic). Bosses: `sim/boss.ts` (5 `BossKind`s, HP = base ×
+  floor, +per-section scaling in Infinite). Floor/section 0 deterministically rolls (from the boss
+  room's seed) between THE BLOT and the alternative THE CRAYON WORM — a segmented worm of crayons that
+  does contact damage and splits Larry-Jr.-style on head death (one `Boss` owns a `worms[]` array, so
+  `s.boss` stays singular and the clear-gate is unchanged).
 - Pens (`PenId`, 5): PENCIL & ERASER fire from a magazine (clip/reload on the player); SCORCH is a
   held fuel meter; LASER is a no-damage hitscan beam that marks foes for bullet-triggered detonation.
   All numbers in `constants.ts`.
@@ -98,6 +101,46 @@ local build — those are human verification steps.
   `RoomGallery.tsx`.
 - Render primitives ("boil" hand-drawn jitter): `client/render/doodle.ts`; everything else in
   `client/render/`. Palette: `shared/palette.ts` (the only colours allowed).
+- **Ink Ammo** (the cosmetic currency — see the dedicated section below): earning formula `sim/ink.ts`
+  (pure), run replay encode/decode `sim/replay.ts`; ink drops + `killsByFloor` live in the sim
+  (`update.ts` `killFoe`/boss-death + `GameState`). Catalog `shared/cosmetics.ts`; wire types
+  `shared/ink.ts`; drawn-emblem model `shared/emblem.ts`. Server: wallet + run re-sim `server/core/ink.ts`,
+  ownership/loadout/emblem/profiles `server/core/cosmetics.ts`, `ink` tRPC router in `server/trpc.ts`.
+  Client: shop + emblem pad `client/Shop.tsx`, cosmetic rendering `client/render/cosmetics.ts`, reusable
+  tank avatar `client/TankAvatar.tsx`.
+
+## Ink Ammo — the cosmetic economy (rules to protect)
+
+A currency ("Ink") earned by playing, spent in a hub shop on a **5-slot cosmetic loadout**. Four
+invariants hold it together — don't break them:
+
+1. **Server-authoritative ink.** The client NEVER sends an ink amount. On run end it sends the run's
+   encoded **input replay** (`sim/replay.ts`); the server **re-simulates** the run (`createGame` +
+   `update`×N) and recomputes ink from the replayed `killsByFloor`/style via `computeRunInk` (`sim/ink.ts`,
+   pure + tested). The wallet is written in exactly two places — `bankRun` (earned) and `buyCosmetic`
+   (catalog-price debit). Any new ink path must keep this boundary.
+   - Replay determinism depends on the sim: aim is quantised to integers at the input boundary
+     (`input.ts`) so the stream is byte-reproducible; a mid-run canvas resize invalidates the replay
+     (`boot.ts`); Daily replays with the community pool the client played (sent in the bank payload).
+2. **Cosmetics are PRESENTATION-ONLY.** The equipped loadout + drawn emblem NEVER enter `GameState`
+   or the sim (would break the determinism contract + let the server recompute ink). They're fetched
+   from the server and threaded `game.tsx` → `boot.ts` → `SceneFlags` → `drawTank` as render data.
+   Zero gameplay effect (competitive-leaderboard integrity).
+3. **Locked render order** in `drawTank` (do not reorder): coat fill → **functional stat-doodles (on
+   top of the coat)** → hull outline (ink colour) → turret + muzzle attachment → turret base → emblem.
+   The emblem is painted LAST, centred on the turret-mount cap (so the centre gun mount can't hide it);
+   the muzzle attachment rides the barrel tip (turret-rotated). Stat-mods always sit above the coat so a
+   bought look can't be mistaken for an upgrade.
+4. **Projectile safety:** the Ink slot tints only the PLAYER's shots (`inkShotColor`); enemy bullets
+   keep the fixed `PALETTE.foe` literal and are never tinted. `inkShotColor` can never resolve to
+   `PALETTE.foe` (a test enforces it across the whole catalog).
+
+Other notes: cosmetic ids + `CosmeticSlot` values are **append-only** (serialized into Redis owned/
+loadout) — note the slot id `Hat` now renders as a *muzzle attachment*; the id stayed for back-compat.
+Player-drawn emblems are a low-res N×N grid (`shared/emblem.ts`) — the low-res constraint is the first
+moderation gate; a server `reportEmblem` (clears + unequips) is the second. The customized tank +
+emblem surface on the leaderboard avatar, gallery pins, room-author signature, and the defeat card
+(`client/TankAvatar.tsx`). Full design + per-phase record: `INK-PLAN.md`.
 
 ## Working agreements
 
