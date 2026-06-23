@@ -18,6 +18,10 @@ const bossName = (k: number): string => {
       return 'THE COOTIE-CATCHER';
     case BossKind.CrayonWorm:
       return 'THE CRAYON WORM';
+    case BossKind.ThreeRs:
+      return 'THE THREE Rs';
+    case BossKind.DiceTower:
+      return 'THE DICE TOWER';
     default:
       return 'THE HAND';
   }
@@ -179,6 +183,76 @@ const drawHand = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
   ctx.restore();
 };
 
+const drawThreeRs = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // a chalkboard core with three roaming chalk "eyes". The core darkens to a slate while shielded and
+  // brightens (exposed) once the eyes are popped. Eyes are chalk rings with a pupil.
+  const exposed = boss.turrets.every((t) => t.dead);
+  ctx.fillStyle = boss.hitFlash > 0 ? '#9a76b5' : exposed ? PALETTE.scorch : '#2f3b2f';
+  ctx.fillRect(boss.x - 26, boss.y - 20, 52, 40);
+  ctx.strokeStyle = PALETTE.board; // wooden chalkboard frame
+  ctx.lineWidth = 3;
+  wrect(ctx, b, boss.x - 26, boss.y - 20, 52, 40, 2);
+  // three chalk "R" marks scrawled on the slate (the detention lines)
+  ctx.strokeStyle = PALETTE.paper;
+  ctx.lineWidth = 1.6;
+  ctx.globalAlpha = exposed ? 0.4 : 0.8;
+  for (let i = -1; i <= 1; i++) wline(ctx, b, boss.x + i * 12 - 3, boss.y - 8, boss.x + i * 12 - 3, boss.y + 8, 1.2);
+  ctx.globalAlpha = 1;
+  // the eyes
+  for (const t of boss.turrets) {
+    if (t.dead) continue;
+    ctx.fillStyle = PALETTE.paper;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2;
+    wcircle(ctx, b, t.x, t.y, 12, 1.6);
+    // pupil tracking the board centre (so they read as eyes watching)
+    const a = Math.atan2(boss.y - t.y, boss.x - t.x);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.arc(t.x + Math.cos(a) * 4, t.y + Math.sin(a) * 4, 4, 0, Math.PI * 2);
+    ctx.fill();
+    if (t.hp < 2) {
+      // cracked chalk: a hairline once chipped
+      ctx.strokeStyle = PALETTE.graphite;
+      wline(ctx, b, t.x - 7, t.y - 5, t.x + 6, t.y + 7, 1.2);
+    }
+  }
+};
+
+const drawDiceTower = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // a stack of cardboard cubes (one per remaining tier) with pip dots; a telegraph ring grows during
+  // wind-up (boss.field) and a little shake while charging.
+  if (boss.field > 0.5) {
+    // landing/charge telegraph shadow on the ground
+    ctx.strokeStyle = PALETTE.margin;
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 2;
+    wcircle(ctx, b, boss.x, boss.y, boss.field, 2);
+    ctx.globalAlpha = 1;
+  }
+  const tiers = Math.max(1, boss.stage);
+  const shake = boss.phase >= 1 && boss.phase < 2 ? (Math.sin(boss.field * 6) * 2) : 0;
+  const size = 22;
+  for (let i = 0; i < tiers; i++) {
+    const cy = boss.y + (tiers - 1) * (size * 0.5) - i * size; // stack upward
+    const cx = boss.x + (i % 2 === 0 ? shake : -shake);
+    ctx.fillStyle = boss.hitFlash > 0 ? '#d9c39a' : PALETTE.board;
+    ctx.fillRect(cx - size / 2, cy - size / 2, size, size);
+    ctx.strokeStyle = PALETTE.boardLine;
+    ctx.lineWidth = 2;
+    wrect(ctx, b, cx - size / 2, cy - size / 2, size, size, 1.6);
+    // a couple of die pips
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy - 5, 2, 0, Math.PI * 2);
+    ctx.arc(cx + 5, cy + 5, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+};
+
 export const drawBoss = (
   ctx: CanvasRenderingContext2D,
   b: Boil,
@@ -201,6 +275,12 @@ export const drawBoss = (
       break;
     case BossKind.CrayonWorm:
       drawCrayonWorm(ctx, b, boss);
+      break;
+    case BossKind.ThreeRs:
+      drawThreeRs(ctx, b, boss);
+      break;
+    case BossKind.DiceTower:
+      drawDiceTower(ctx, b, boss);
       break;
   }
 

@@ -416,6 +416,169 @@ export const drawFoe = (
       }
       break;
     }
+    case FoeKind.Crumple: {
+      // a wad of crumpled notebook paper that rolls & ricochets — a jagged paper blob with crease
+      // scribbles (no face, no barrel: it just tumbles into you).
+      ctx.fillStyle = '#e9e4d2';
+      ctx.beginPath();
+      const cl = 8;
+      for (let i = 0; i <= cl; i++) {
+        const a = (i / cl) * Math.PI * 2;
+        const rr = 11 + Math.sin(a * 3 + f.phase) * 3;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 0.6;
+      wline(ctx, b, -7, -4, 6, 3, 1);
+      wline(ctx, b, -4, 5, 5, -5, 1);
+      wline(ctx, b, -8, 2, 3, 6, 1);
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case FoeKind.Inkling: {
+      // a tiny timid ink-blot: a small dark splat with two big worried eyes (it's running away).
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      const il = 8;
+      for (let i = 0; i <= il; i++) {
+        const a = (i / il) * Math.PI * 2;
+        const rr = 8 + Math.sin(a * 4 + f.phase) * 2;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      // worried white eyes
+      ctx.fillStyle = PALETTE.paper;
+      ctx.beginPath();
+      ctx.arc(2, -2, 2.6, 0, Math.PI * 2);
+      ctx.arc(-3, -1, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(2.6, -2, 1.1, 0, Math.PI * 2);
+      ctx.arc(-2.6, -1, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case FoeKind.PaperClip: {
+      // a bent-wire paper clip: two nested rounded loops of graphite wire. Skitters about harmlessly.
+      ctx.strokeStyle = PALETTE.graphite;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-9, -5);
+      ctx.lineTo(7, -5);
+      ctx.arc(7, 0, 5, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(-5, 5);
+      ctx.moveTo(-5, 5);
+      ctx.lineTo(-5, -2);
+      ctx.arc(-5, -2, 3, Math.PI / 2, -Math.PI / 2, true);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      break;
+    }
+    case FoeKind.DoodleSprout: {
+      // a rooted scribble-blob with a sprouting curl on top — the "source" that buds grunts.
+      ctx.fillStyle = PALETTE.foe;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.arc(0, 2, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 2;
+      wcircle(ctx, b, 0, 2, 11, 1.6);
+      // a little sprout curl growing out the top (pulses with its bud timer)
+      const grow = 6 + Math.sin(f.phase) * 2;
+      wline(ctx, b, 0, -8, 0, -8 - grow, 1.4);
+      wline(ctx, b, 0, -8 - grow, 4, -10 - grow, 1.2); // leaf
+      wline(ctx, b, 0, -8 - grow * 0.6, -4, -9 - grow * 0.6, 1.2);
+      break;
+    }
+    case FoeKind.StapleGun: {
+      // a stationary staple turret: a squat metal block with a barrel slot. Reads as machinery.
+      ctx.fillStyle = PALETTE.graphite;
+      ctx.fillRect(-12, -8, 22, 16);
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 2.2;
+      wrect(ctx, b, -12, -8, 24, 16, 2);
+      // the barrel slot it staples through (toward its facing)
+      ctx.fillStyle = PALETTE.coal;
+      ctx.fillRect(8, -3, 10, 6);
+      // a couple of staple ridges on top
+      ctx.strokeStyle = PALETTE.tape;
+      ctx.lineWidth = 1.6;
+      wline(ctx, b, -7, -4, -7, 4, 1);
+      wline(ctx, b, -2, -4, -2, 4, 1);
+      break;
+    }
+    case FoeKind.SmudgeWraith: {
+      // a ghostly pencil-smudge: a soft grey shaded blob. Faint (concealed) while shielded on smudge.
+      ctx.globalAlpha = f.shielded ? 0.35 : 0.9;
+      ctx.fillStyle = PALETTE.graphite;
+      ctx.beginPath();
+      const wl = 10;
+      for (let i = 0; i <= wl; i++) {
+        const a = (i / wl) * Math.PI * 2;
+        const rr = 12 + Math.sin(a * 2 + f.phase) * 3;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr * 0.85;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      // smudge hatching streaks
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = f.shielded ? 0.25 : 0.6;
+      wline(ctx, b, -8, -4, 8, -1, 1);
+      wline(ctx, b, -9, 1, 7, 4, 1);
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case FoeKind.GlobMother: {
+      // a big bulbous ink glob (the splitter): a fat dark blob with smaller blobs budding off it,
+      // cracked (lighter) once it's taken a hit.
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      const gl = 11;
+      for (let i = 0; i <= gl; i++) {
+        const a = (i / gl) * Math.PI * 2;
+        const rr = 14 + Math.sin(a * 3 + f.phase) * 2.5;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      // budding child blobs clinging to it
+      ctx.beginPath();
+      ctx.arc(11, -8, 4, 0, Math.PI * 2);
+      ctx.arc(-10, 9, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      if (f.hp < 2) {
+        // cracked open: a graphite seam where it's about to split
+        ctx.strokeStyle = PALETTE.paper;
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.8;
+        wline(ctx, b, -6, -6, 5, 7, 1.4);
+        ctx.globalAlpha = 1;
+      }
+      break;
+    }
     case FoeKind.Scribble:
     default: {
       // the baseline scribble-tank silhouette
@@ -437,12 +600,20 @@ export const drawFoe = (
   ctx.restore();
 
   // a turret line aiming at the player (skip kinds that draw their own barrel or don't shoot one:
-  // plane/eraser/doodlebug, and the spitwad which spits through its own straw)
+  // plane/eraser/doodlebug, the spitwad which spits through its own straw, and the early-page
+  // creatures + late blobs that have no directed barrel — only the StapleGun among the new kinds
+  // shows a turret line)
   if (
     f.kind !== FoeKind.Plane &&
     f.kind !== FoeKind.Eraser &&
     f.kind !== FoeKind.Doodlebug &&
-    f.kind !== FoeKind.Spitwad
+    f.kind !== FoeKind.Spitwad &&
+    f.kind !== FoeKind.Crumple &&
+    f.kind !== FoeKind.Inkling &&
+    f.kind !== FoeKind.PaperClip &&
+    f.kind !== FoeKind.DoodleSprout &&
+    f.kind !== FoeKind.SmudgeWraith &&
+    f.kind !== FoeKind.GlobMother
   ) {
     ctx.strokeStyle =
       f.kind === FoeKind.RedTank

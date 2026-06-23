@@ -110,6 +110,15 @@ export const FoeKind = {
   Doodlebug: 6, // the namesake: buzzes, then goes silent and dive-bombs (audio-tell)
   RedTank: 7, // red ballpoint tank: wanders like a scribble, lobs wall-bouncing box-busting shots
   BlackTank: 8, // black tank: chases the player, 2 HP, fires shots that pass THROUGH walls + break boxes
+  // ── early-area creatures (floors 0–1 only): the opening pages have their own bestiary ──
+  Crumple: 9, // a wad of paper that rolls in a straight line, ricocheting off walls; contact-only
+  Inkling: 10, // timid ink-blot: drifts AWAY from the player, only fires when cornered
+  PaperClip: 11, // skitters in quick random hops; harmless (contact-only) leading-practice target
+  DoodleSprout: 12, // stationary blob that buds weak scribbles (capped); a "kill the source" puzzle
+  // ── late-area creatures (floors 2–3) ──
+  StapleGun: 13, // stationary turret: fires a 3-shot burst of fast staples, then a long reload
+  SmudgeWraith: 14, // stalker, invulnerable while standing on a smudge cell; killable only in the open
+  GlobMother: 15, // 2-HP ink glob that splits into two weak children on death
 } as const;
 export type FoeKindId = (typeof FoeKind)[keyof typeof FoeKind];
 
@@ -181,6 +190,8 @@ export const BossKind = {
   CootieCatcher: 2, // floor 3 — folded fortune-teller serpent; facets are weak points
   Hand: 3, // floor 4 — the kid's hand; draws adds, erases cover; the reveal
   CrayonWorm: 4, // alt floor/section 1 — a segmented worm of crayons; contact damage; splits like Larry Jr.
+  ThreeRs: 5, // alt floor 2 (Detention) — chalkboard with 3 roaming, firing chalk "eyes"; pop all to expose the core
+  DiceTower: 6, // alt floor 3 (Box Fort) — stacked cardboard cubes that hop/charge & shed a cube minion per tier
 } as const;
 export type BossKindId = (typeof BossKind)[keyof typeof BossKind];
 
@@ -236,6 +247,8 @@ export type Boss = {
   worms: WormBody[];
   /** The Blot's clean-ground radius shrinks; Hand's erase reach; reused per boss */
   field: number;
+  /** a locked heading (radians) for bosses that charge in a straight line (THE DICE TOWER's hop) */
+  dir: number;
   dead: boolean;
 };
 
@@ -269,6 +282,10 @@ export type InkDrop = {
   /** once true (room clear), the drop ignores range and homes straight to the player */
   sweep: boolean;
 };
+
+/** A health pickup dropped by a slain boss. Sits at the death point; touching it restores 1 HP
+ *  (capped at PLAYER.startHp). Plain {x,y} — it doesn't magnet or scatter like ink. */
+export type HealthDrop = { x: number; y: number };
 
 export type Exit = { x: number; y: number; r: number } | null;
 
@@ -391,6 +408,9 @@ export type GameState = {
   player: Player;
   bullets: Bullet[];
   foes: Foe[];
+  /** foes born THIS tick (sprout buds, glob-mother splits); drained into `foes` after the foe loop
+   *  so we never mutate `foes` mid-iteration. Transient — cleared on room load, never crosses rooms. */
+  spawnQueue: Foe[];
   /** the floor boss, present only in a Boss room until defeated */
   boss: Boss | null;
   flames: Flame[];
@@ -398,6 +418,8 @@ export type GameState = {
   parts: Particle[];
   /** ink-blot currency drops in flight (spawn on kills, magneted/swept to the player). */
   inkDrops: InkDrop[];
+  /** health pickups dropped by slain bosses; touching one restores 1 HP (capped at PLAYER.startHp). */
+  healthDrops: HealthDrop[];
   /** live running ink tally = drops absorbed so far this run (presentation; NOT the banked total). */
   inkCollected: number;
   /** enemies killed this run, indexed by the floor they died on. Drives ink earning (× floor value).

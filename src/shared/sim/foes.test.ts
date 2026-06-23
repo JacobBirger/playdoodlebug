@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './state';
 import { update } from './update';
-import { spawnFoes, stepFoe } from './foes';
+import { spawnFoes, stepFoe, makeFoe as buildFoe } from './foes';
 import { setCell } from './world';
 import { makeRng } from './rng';
 import { emptyInput, Cell, FoeKind, type Foe, type FoeKindId } from './types';
@@ -133,6 +133,8 @@ describe('Red Tank foe', () => {
 
   it('its shot damages a breakable box', () => {
     const g = createGame(2, COLS, ROWS, CELL);
+    // clear the room's generated pillars along the bullet's path, then plant just the box
+    for (let x = 4; x <= 9; x++) setCell(g.state, x, 6, Cell.Empty);
     setCell(g.state, 6, 6, Cell.Cardboard);
     const b = redShot(g, 4.5 * CELL, 6.5 * CELL, 8, 0); // heading right into the box
     for (let i = 0; i < 30 && g.state.bullets.length > 0; i++) update(g, emptyInput());
@@ -253,6 +255,8 @@ describe('Black Tank foe', () => {
 
   it('its shot breaks a breakable box (like a normal bullet)', () => {
     const g = createGame(3, COLS, ROWS, CELL);
+    // clear the room's generated pillars along the bullet's path, then plant just the box
+    for (let x = 4; x <= 9; x++) setCell(g.state, x, 6, Cell.Empty);
     setCell(g.state, 6, 6, Cell.Cardboard);
     blackShot(g, 4.5 * CELL, 6.5 * CELL, 9, 0);
     for (let i = 0; i < 20 && g.state.bullets.length > 0; i++) update(g, emptyInput());
@@ -338,5 +342,154 @@ describe('Black Tank tactical AI', () => {
       stepFoe(g.state, bt, makeRng(50));
     }
     expect(g.state.bullets.length).toBe(0); // never took a blind shot through the wall
+  });
+});
+
+describe('new enemies — floor gating', () => {
+  // does kind `k` ever roll on `floor` across many spawns from a fixed seed?
+  const appearsOn = (k: FoeKindId, floor: number): boolean => {
+    const g = createGame(99, COLS, ROWS, CELL);
+    for (let r = 0; r < 60; r++) {
+      spawnFoes(g.state, g.rng, floor, 7);
+      if (g.state.foes.some((f) => f.kind === k)) return true;
+    }
+    return false;
+  };
+
+  it('early creatures appear ONLY on floors 0–1 (The Margins & Detention)', () => {
+    for (const k of [FoeKind.Crumple, FoeKind.Inkling, FoeKind.PaperClip, FoeKind.DoodleSprout]) {
+      expect(appearsOn(k, 0)).toBe(true); // The Margins
+      expect(appearsOn(k, 1)).toBe(true); // Detention
+      expect(appearsOn(k, 2)).toBe(false); // The Box Fort — gone
+      expect(appearsOn(k, 3)).toBe(false); // The Last Page — gone
+    }
+  });
+
+  it('Staple Gun & Smudge Wraith appear on floors 2–3 only', () => {
+    for (const k of [FoeKind.StapleGun, FoeKind.SmudgeWraith]) {
+      expect(appearsOn(k, 0)).toBe(false);
+      expect(appearsOn(k, 1)).toBe(false);
+      expect(appearsOn(k, 2)).toBe(true);
+      expect(appearsOn(k, 3)).toBe(true);
+    }
+  });
+
+  it('Glob Mother appears only on floor 3 (The Last Page)', () => {
+    expect(appearsOn(FoeKind.GlobMother, 2)).toBe(false);
+    expect(appearsOn(FoeKind.GlobMother, 3)).toBe(true);
+  });
+});
+
+describe('new enemies — behavior', () => {
+  // clear a horizontal band of the generated room so movement/bounce reads cleanly
+  const clearBand = (g: ReturnType<typeof createGame>, row: number): void => {
+    for (let x = 1; x < COLS - 1; x++) setCell(g.state, x, row, Cell.Empty);
+  };
+
+  it('Crumple ricochets off a wall instead of stopping (contact roller)', () => {
+    const g = createGame(1, COLS, ROWS, CELL);
+    clearBand(g, 6);
+    setCell(g.state, 9, 6, Cell.Tape); // a wall to bounce off
+    const c = buildFoe(FoeKind.Crumple, 6.5 * CELL, 6.5 * CELL, g.rng);
+    c.dir = 0; // rolling straight right toward the wall
+    g.state.foes = [c];
+    g.state.player.x = 6.5 * CELL; // park the player out of the way (above)
+    g.state.player.y = 1.5 * CELL;
+    let flipped = false;
+    for (let i = 0; i < 200; i++) {
+      stepFoe(g.state, c, g.rng);
+      if (Math.cos(c.dir) < 0) flipped = true; // now heading left = it bounced
+    }
+    expect(flipped).toBe(true); // reversed direction off the wall
+    expect(c.x).toBeLessThan(9 * CELL); // never passed through the wall
+  });
+
+  it('Inkling flees the player and holds fire until the player is close', () => {
+    const g = createGame(2, COLS, ROWS, CELL);
+    clearBand(g, 6);
+    const ink = buildFoe(FoeKind.Inkling, 9 * CELL, 6.5 * CELL, g.rng);
+    g.state.foes = [ink];
+    // player far away (>3 cells): it should not fire
+    g.state.player.x = 2 * CELL;
+    g.state.player.y = 6.5 * CELL;
+    const startDist = Math.hypot(ink.x - g.state.player.x, ink.y - g.state.player.y);
+    for (let i = 0; i < 60; i++) stepFoe(g.state, ink, g.rng);
+    expect(g.state.bullets.length).toBe(0); // never shot from far away
+    const endDist = Math.hypot(ink.x - g.state.player.x, ink.y - g.state.player.y);
+    expect(endDist).toBeGreaterThan(startDist); // it backed away from the player
+  });
+
+  it('Staple Gun fires a 3-shot burst', () => {
+    const g = createGame(3, COLS, ROWS, CELL);
+    const sg = buildFoe(FoeKind.StapleGun, 6 * CELL, 6 * CELL, g.rng);
+    sg.fire = 0; // ready to open up
+    g.state.foes = [sg];
+    g.state.player.x = 10 * CELL;
+    g.state.player.y = 6 * CELL;
+    // step through one full burst window (burst * burstGap frames) and count shots
+    for (let i = 0; i < 25; i++) stepFoe(g.state, sg, g.rng);
+    expect(g.state.bullets.length).toBe(3); // exactly one burst of three
+  });
+
+  it('Smudge Wraith is invulnerable on a smudge cell, vulnerable in the open', () => {
+    const g = createGame(4, COLS, ROWS, CELL);
+    clearBand(g, 6);
+    setCell(g.state, 6, 6, Cell.Smudge);
+    const w = buildFoe(FoeKind.SmudgeWraith, 6.5 * CELL, 6.5 * CELL, g.rng);
+    g.state.foes = [w];
+    g.state.player.x = 6.5 * CELL; // keep it roughly in place (player on top of it)
+    g.state.player.y = 6.5 * CELL;
+    stepFoe(g.state, w, g.rng);
+    expect(w.shielded).toBe(true); // standing on smudge ⇒ shielded
+    // move it onto a plain cell and re-evaluate
+    w.x = 9.5 * CELL;
+    w.y = 6.5 * CELL;
+    setCell(g.state, 9, 6, Cell.Empty);
+    stepFoe(g.state, w, g.rng);
+    expect(w.shielded).toBe(false); // in the open ⇒ killable
+  });
+
+  it('Doodle Sprout buds children up to its cap, then stops', () => {
+    const g = createGame(5, COLS, ROWS, CELL);
+    const sprout = buildFoe(FoeKind.DoodleSprout, 6 * CELL, 6 * CELL, g.rng);
+    sprout.fire = 0;
+    g.state.foes = [sprout];
+    g.state.player.x = 10 * CELL;
+    g.state.player.y = 10 * CELL;
+    // run long enough to bud several times; the drain happens in updateFoes (via update)
+    for (let i = 0; i < 400; i++) update(g, emptyInput());
+    const scribbles = g.state.foes.filter((f) => f.kind === FoeKind.Scribble).length;
+    expect(scribbles).toBeGreaterThan(0); // it budded
+    expect(scribbles).toBeLessThanOrEqual(2); // never exceeds SPROUT.maxChildren alive
+  });
+
+  it('Glob Mother splits into children when killed', () => {
+    const g = createGame(6, COLS, ROWS, CELL);
+    const gm: Foe = { ...buildFoe(FoeKind.GlobMother, 6 * CELL, 6 * CELL, g.rng), hp: 2 };
+    g.state.foes = [gm];
+    g.state.player.x = 6 * CELL; // point-blank bullets land each tick
+    g.state.player.y = 6 * CELL;
+    // 2 HP: hit it twice; on the lethal hit it should enqueue its split children
+    for (let i = 0; i < 6 && g.state.foes.some((f) => f.kind === FoeKind.GlobMother); i++) {
+      const mother = g.state.foes.find((f) => f.kind === FoeKind.GlobMother);
+      if (mother) {
+        g.state.bullets.push({
+          x: mother.x,
+          y: mother.y,
+          vx: 0,
+          vy: 0,
+          bnc: 0,
+          life: 5,
+          foe: false,
+          pen: g.state.player.gun,
+          pierce: 0,
+          bounced: false,
+          boxBounced: false,
+        });
+      }
+      update(g, emptyInput());
+    }
+    expect(g.state.foes.some((f) => f.kind === FoeKind.GlobMother)).toBe(false); // mother dead
+    expect(g.state.foes.length).toBeGreaterThanOrEqual(2); // it left two children behind
   });
 });

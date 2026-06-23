@@ -4,7 +4,7 @@
  * its own terrain flavour.
  */
 import type { Rng } from './rng';
-import { Cell, isSolidCell, type CellId, type GameState } from './types';
+import { Cell, RoomKind, isSolidCell, type CellId, type GameState } from './types';
 import { CELL, CARD_HP } from './constants';
 
 /** Cell at grid coords; out-of-bounds reads as Tape (solid border) like the demo. */
@@ -91,10 +91,76 @@ export const clearPocket = (s: GameState, px: number, py: number, radius = 1): v
 const inSpawnSafe = (cols: number, rows: number, x: number, y: number): boolean =>
   Math.hypot(x - cols / 2, y - rows / 2) < 2.0;
 
+/** Stamp a small rectangle of cells (clamped inside the border, never over the spawn pocket). */
+const stampRect = (
+  s: GameState,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  cell: CellId
+): void => {
+  const { cols, rows } = s;
+  for (let y = cy; y < cy + h && y < rows - 1; y++) {
+    for (let x = cx; x < cx + w && x < cols - 1; x++) {
+      if (x < 1 || y < 1) continue;
+      if (inSpawnSafe(cols, rows, x, y)) continue;
+      s.grid[y]![x] = cell;
+    }
+  }
+};
+
+/**
+ * The legacy loose-cluster terrain (a handful of small cardboard/steel rectangles). Kept for BOSS
+ * arenas, which stay open & readable rather than getting the fuller Battle-City pillar grid.
+ */
+const scatterClusters = (s: GameState, rng: Rng, surface: number): void => {
+  const { cols, rows } = s;
+  const baseClusters = 4 + (s.roomIndex % 3);
+  const clusters = baseClusters + surface; // floor 3 (cardboard maze) is busiest
+  const steelChance = 0.18 + surface * 0.06;
+  for (let k = 0; k < clusters; k++) {
+    const cx = 3 + rng.int(cols - 6);
+    const cy = 2 + rng.int(rows - 4);
+    const w = 1 + rng.int(3);
+    const h = 1 + rng.int(3);
+    const steel = rng.next() < steelChance;
+    stampRect(s, cx, cy, w, h, steel ? Cell.Tape : Cell.Cardboard);
+  }
+};
+
+/**
+ * Battle-City–style fill: a regular lattice of indestructible tape pillars with clear ricochet
+ * lanes between them. Pillars sit on a fixed stride so the grid always reads as evenly-spaced,
+ * with an rng-gated skip so it looks hand-drawn and leaves diagonal gaps (never a sealed pocket).
+ * Lanes are kept ≥1 cell wide (stride ≥ pillar size + 1) so the tank & ground foes always weave
+ * through. Denser on later floors via a smaller skip chance.
+ */
+const fillPillars = (s: GameState, rng: Rng, surface: number): void => {
+  const { cols, rows } = s;
+  const stride = 3; // pillar every 3 cells ⇒ 1-cell lanes between 1-wide pillars
+  const inset = 2;
+  // more structure with depth: ~38% omitted on floor 0 → ~22% on the deepest floor.
+  const skipChance = Math.max(0.22, 0.38 - surface * 0.05);
+  for (let gy = inset; gy < rows - inset; gy += stride) {
+    for (let gx = inset; gx < cols - inset; gx += stride) {
+      if (inSpawnSafe(cols, rows, gx, gy)) continue;
+      if (rng.next() < skipChance) continue;
+      // occasionally fatten a pillar to a 2×1 / 1×2 bar (still leaves the perpendicular lane open)
+      const r = rng.next();
+      if (r < 0.18) stampRect(s, gx, gy, 2, 1, Cell.Tape);
+      else if (r < 0.36) stampRect(s, gx, gy, 1, 2, Cell.Tape);
+      else s.grid[gy]![gx] = Cell.Tape;
+    }
+  }
+};
+
 /**
  * Build a fresh room into the state from the seeded rng, flavoured by the floor surface (0..3).
- * Border is tape-steel; clusters of cardboard/steel scatter inward; later surfaces sprinkle the
- * extra terrain (glue, smudge, staples). The spawn centre is always kept clear.
+ * Border is tape-steel. Non-boss rooms get a Battle-City pillar grid (more indestructible tape so
+ * the ricochet pens shine) plus an occasional maze corridor or dense cluster for variety; BOSS
+ * arenas keep the old open loose-cluster terrain. Later surfaces sprinkle extra terrain (glue,
+ * smudge, staples). The spawn centre is always kept clear.
  */
 export const buildRoom = (s: GameState, rng: Rng, surface: number): void => {
   const { cols, rows } = s;
@@ -113,21 +179,36 @@ export const buildRoom = (s: GameState, rng: Rng, surface: number): void => {
     s.grid[y]![cols - 1] = Cell.Tape;
   }
 
-  // wall clusters — denser & more tape on later (maze) floors
-  const baseClusters = 4 + (s.roomIndex % 3);
-  const clusters = baseClusters + surface; // floor 3 (cardboard maze) is busiest
-  const steelChance = 0.18 + surface * 0.06;
-  for (let k = 0; k < clusters; k++) {
-    const cx = 3 + rng.int(cols - 6);
-    const cy = 2 + rng.int(rows - 4);
-    const w = 1 + rng.int(3);
-    const h = 1 + rng.int(3);
-    const steel = rng.next() < steelChance;
-    for (let y = cy; y < cy + h && y < rows - 1; y++) {
-      for (let x = cx; x < cx + w && x < cols - 1; x++) {
-        if (inSpawnSafe(cols, rows, x, y)) continue;
-        s.grid[y]![x] = steel ? Cell.Tape : Cell.Cardboard;
+  if (s.roomKind === RoomKind.Boss) {
+    // Boss arena: stay open & readable — keep the legacy loose clusters, no pillar grid.
+    scatterClusters(s, rng, surface);
+  } else {
+    // Standard room: the fuller Battle-City pillar grid…
+    fillPillars(s, rng, surface);
+    // …with occasional (rare, rng-gated) variety so most stages are pure pillars.
+    const variety = rng.next();
+    if (variety < 0.15) {
+      // maze corridor: a few connected tape segments forming a winding passage. Each run leaves
+      // the perpendicular lane open (it's a 1-wide wall), so nothing is sealed off.
+      let cx = 2 + rng.int(cols - 4);
+      let cy = 2 + rng.int(rows - 4);
+      const legs = 2 + rng.int(3);
+      for (let leg = 0; leg < legs; leg++) {
+        const horiz = leg % 2 === 0;
+        const len = 2 + rng.int(3);
+        for (let i = 0; i < len; i++) {
+          if (!inSpawnSafe(cols, rows, cx, cy)) s.grid[cy]![cx] = Cell.Tape;
+          if (horiz) cx = Math.min(cols - 2, cx + 1);
+          else cy = Math.min(rows - 2, cy + 1);
+        }
       }
+    } else if (variety < 0.3) {
+      // one extra dense cluster (mixed tape/cardboard rectangle) in the lanes.
+      const cx = 3 + rng.int(cols - 6);
+      const cy = 2 + rng.int(rows - 4);
+      const w = 2 + rng.int(2);
+      const h = 2 + rng.int(2);
+      stampRect(s, cx, cy, w, h, rng.next() < 0.5 ? Cell.Tape : Cell.Cardboard);
     }
   }
 

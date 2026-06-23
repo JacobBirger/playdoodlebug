@@ -9,7 +9,7 @@
  *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
  */
 import type { Rng } from './rng';
-import { BOSS_BASE_HP, PLAYER, WORM, foeBaseHp } from './constants';
+import { BOSS_BASE_HP, PLAYER, WORM, THREE_RS, DICE_TOWER, foeBaseHp } from './constants';
 import {
   Boss,
   BossKind,
@@ -31,18 +31,19 @@ const CRAYON_COLS = ['crimson', 'scorch', 'margin', 'foe', 'ink', 'board'] as co
 export const bossHp = (floor: number): number => BOSS_BASE_HP * (floor + 1);
 
 /**
- * The boss kind for an area `floor`. Floor/section 1 (index 0) rolls a deterministic 50/50 between
- * THE BLOT and the alternative THE CRAYON WORM — the roll is drawn from the boss room's own seeded
- * rng so it's identical for everyone on a given seed (the Daily Doodle promise still holds).
+ * The boss kind for an area `floor`. Floors 0–2 each roll a deterministic 50/50 between their primary
+ * boss and an alternative — the roll is drawn from the boss room's own seeded rng so it's identical
+ * for everyone on a given seed (the Daily Doodle promise still holds). Floor 3 (THE HAND) is constant:
+ * it's the final reveal and intentionally has no alternative.
  */
 const bossKindForFloor = (floor: number, rng: Rng): BossKindId => {
   switch (floor) {
     case 0:
       return rng.next() < 0.5 ? BossKind.Blot : BossKind.CrayonWorm;
     case 1:
-      return BossKind.Fortress;
+      return rng.next() < 0.5 ? BossKind.Fortress : BossKind.ThreeRs;
     case 2:
-      return BossKind.CootieCatcher;
+      return rng.next() < 0.5 ? BossKind.CootieCatcher : BossKind.DiceTower;
     default:
       return BossKind.Hand;
   }
@@ -141,6 +142,7 @@ export const spawnBoss = (s: GameState, floor: number, rng: Rng, extraScale = 0)
     facets: [],
     worms: [],
     field: 0,
+    dir: 0,
     dead: false,
   };
 
@@ -166,6 +168,26 @@ export const spawnBoss = (s: GameState, floor: number, rng: Rng, extraScale = 0)
     boss.x = cx;
     boss.y = cy;
     boss.facets = [0, 1, 2, 3].map((i) => ({ ang: (i / 4) * Math.PI * 2, open: i === 0 }));
+  } else if (kind === BossKind.ThreeRs) {
+    // a chalkboard core at centre; three chalk "eyes" orbit it (reuse the turret array). The core is
+    // shielded until every eye is popped (Fortress-style gating).
+    boss.x = cx;
+    boss.y = cy;
+    boss.r = 30;
+    const rad = THREE_RS.orbitCells * s.cell;
+    boss.turrets = Array.from({ length: THREE_RS.eyes }, (_, i) => {
+      const a = (i / THREE_RS.eyes) * Math.PI * 2;
+      return { x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad, hp: THREE_RS.eyeHp, dead: false };
+    });
+  } else if (kind === BossKind.DiceTower) {
+    // a stack of cardboard cubes that hops at the player and sheds a cube minion per lost tier.
+    // stage = current tier count; field = telegraph/landing radius (0 while resting); fire = rest timer.
+    boss.x = cx;
+    boss.y = cy;
+    boss.r = 30;
+    boss.stage = DICE_TOWER.tiers;
+    boss.field = 0;
+    boss.fire = DICE_TOWER.restFrames;
   } else if (kind === BossKind.Blot) {
     // the clean ground starts large and shrinks toward the centre
     boss.field = Math.min(s.cols, s.rows) * s.cell * 0.55;
@@ -184,7 +206,10 @@ export const spawnBoss = (s: GameState, floor: number, rng: Rng, extraScale = 0)
  * the per-body heads (handled in hitBoss), so the generic body/flame collision must skip it.
  */
 export const bossVulnerable = (boss: Boss): boolean => {
-  if (boss.kind === BossKind.Fortress) return boss.turrets.every((t) => t.dead);
+  // Fortress AND THE THREE Rs shield their core until every part (turret / chalk eye) is destroyed.
+  if (boss.kind === BossKind.Fortress || boss.kind === BossKind.ThreeRs) {
+    return boss.turrets.every((t) => t.dead);
+  }
   if (boss.kind === BossKind.CrayonWorm) return false;
   return true;
 };
@@ -290,6 +315,91 @@ const stepHand = (s: GameState, boss: Boss, rng: Rng): void => {
       // scribble down: a burst aimed at the player
       const a = Math.atan2(s.player.y - boss.y, s.player.x - boss.x);
       for (let i = -2; i <= 2; i++) fireBullet(s, boss.x, boss.y, a + i * 0.18, 3.8);
+    }
+  }
+};
+
+const stepThreeRs = (s: GameState, boss: Boss): void => {
+  // THE THREE Rs: the board core sits still; the chalk eyes orbit it and fire while alive. Once every
+  // eye is popped the core is exposed and fires a faster aimed shot (the finish). Eyes live in turrets[].
+  boss.phase += THREE_RS.orbitSpeed;
+  const rad = THREE_RS.orbitCells * s.cell;
+  boss.turrets.forEach((t, i) => {
+    if (t.dead) return;
+    const a = boss.phase + (i / boss.turrets.length) * Math.PI * 2;
+    t.x = boss.x + Math.cos(a) * rad;
+    t.y = boss.y + Math.sin(a) * rad;
+  });
+  const exposed = boss.turrets.every((t) => t.dead);
+  boss.fire--;
+  if (boss.fire <= 0) {
+    if (exposed) {
+      boss.fire = THREE_RS.coreFire;
+      const a = Math.atan2(s.player.y - boss.y, s.player.x - boss.x);
+      fireBullet(s, boss.x, boss.y, a, THREE_RS.coreShot);
+    } else {
+      boss.fire = THREE_RS.eyeFire;
+      for (const t of boss.turrets) {
+        if (t.dead) continue;
+        const a = Math.atan2(s.player.y - t.y, s.player.x - t.x);
+        fireBullet(s, t.x, t.y, a, THREE_RS.eyeShot);
+      }
+    }
+  }
+};
+
+const stepDiceTower = (s: GameState, boss: Boss, rng: Rng): void => {
+  // THE DICE TOWER: a hop/charge state machine. stage = current tier; field = telegraph/landing
+  // radius (also reused as the hop phase signal: while charging, field stays at its peak). The three
+  // states are driven off boss.fire + boss.phase so no new Boss fields are needed:
+  //   resting (phase 0): drift, count down boss.fire → enter wind-up
+  //   wind-up  (phase 1): shake in place, grow the telegraph, lock the target → enter charge
+  //   charge   (phase 2): leap toward the locked heading, then slam (ring of bullets) → back to rest
+  const p = s.player;
+  // shed a cube minion each time HP drops past an evenly-spaced tier threshold (Dingle "split").
+  const tierByHp = 1 + Math.floor((boss.hp / boss.maxHp) * DICE_TOWER.tiers - 1e-6);
+  if (tierByHp < boss.stage && boss.stage > 1) {
+    boss.stage--;
+    addFoe(s, FoeKind.Crumple, boss.x, boss.y, rng); // a tumbling cube minion
+  }
+
+  if (boss.phase < 1) {
+    // RESTING: gentle drift toward the player; tick toward the next hop
+    const a = Math.atan2(p.y - boss.y, p.x - boss.x);
+    boss.x += Math.cos(a) * DICE_TOWER.driftSpeed;
+    boss.y += Math.sin(a) * DICE_TOWER.driftSpeed;
+    boss.field = 0;
+    boss.fire--;
+    if (boss.fire <= 0) {
+      boss.phase = 1; // begin wind-up
+      boss.fire = DICE_TOWER.windupFrames;
+      boss.dir = a; // lock the hop heading toward where the player is now
+    }
+  } else if (boss.phase < 2) {
+    // WIND-UP: shake in place, grow the telegraph radius (renderer reads boss.field)
+    boss.field = (1 - boss.fire / DICE_TOWER.windupFrames) * (s.cell * 2.2);
+    boss.fire--;
+    if (boss.fire <= 0) {
+      boss.phase = 2; // begin the charge
+      boss.fire = DICE_TOWER.chargeFrames;
+    }
+  } else {
+    // CHARGE: leap along the locked heading; on landing, slam a ring of bullets and reset
+    boss.x += Math.cos(boss.dir) * DICE_TOWER.chargeSpeed;
+    boss.y += Math.sin(boss.dir) * DICE_TOWER.chargeSpeed;
+    // keep it inside the page
+    const pad = boss.r + s.cell;
+    boss.x = Math.max(pad, Math.min(s.cols * s.cell - pad, boss.x));
+    boss.y = Math.max(pad, Math.min(s.rows * s.cell - pad, boss.y));
+    boss.fire--;
+    if (boss.fire <= 0) {
+      // SLAM: a ring of bullets bursts from the landing point
+      for (let i = 0; i < DICE_TOWER.slamRing; i++) {
+        fireBullet(s, boss.x, boss.y, (i / DICE_TOWER.slamRing) * Math.PI * 2, DICE_TOWER.slamShot);
+      }
+      boss.phase = 0; // back to resting
+      boss.field = 0;
+      boss.fire = DICE_TOWER.restFrames;
     }
   }
 };
@@ -414,6 +524,12 @@ export const stepBoss = (s: GameState, rng: Rng): void => {
       break;
     case BossKind.CrayonWorm:
       stepCrayonWorm(s, boss, rng);
+      break;
+    case BossKind.ThreeRs:
+      stepThreeRs(s, boss);
+      break;
+    case BossKind.DiceTower:
+      stepDiceTower(s, boss, rng);
       break;
   }
 

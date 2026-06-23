@@ -108,10 +108,12 @@ export const loadCurrentRoom = (game: Game): void => {
   game.rng = makeRng(plan.seed >>> 0);
 
   s.bullets = [];
+  s.spawnQueue = [];
   s.flames = [];
   s.inkPools = [];
   s.parts = [];
   s.inkDrops = []; // run totals (inkCollected/killsByFloor) persist; in-flight drops don't cross rooms
+  s.healthDrops = []; // boss health pickups don't carry into the next room
   s.laser = null;
   s.offers = [];
   s.pendingPen = null;
@@ -212,11 +214,13 @@ export const createGame = (
     player: freshPlayer(cell, cols, rows),
     bullets: [],
     foes: [],
+    spawnQueue: [],
     boss: null,
     flames: [],
     inkPools: [],
     parts: [],
     inkDrops: [],
+    healthDrops: [],
     inkCollected: 0,
     killsByFloor: [],
     bossKillsByFloor: [],

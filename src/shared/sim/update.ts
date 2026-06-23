@@ -15,6 +15,7 @@ import {
   RoomKind,
   Stat,
   type Foe,
+  type FoeKindId,
   type GameState,
   type Input,
 } from './types';
@@ -33,6 +34,8 @@ import {
   MARGIN_SURFACE,
   WORM,
   INK,
+  GLOB_MOTHER,
+  HEALTH_DROP,
   playerSpeed,
   firedCooldown,
   clipSize,
@@ -40,7 +43,7 @@ import {
   usesMagazine,
 } from './constants';
 import { buildRoom, cardKey, cellAt, hitCard, moveCircle, setCell, solidAt } from './world';
-import { spawnFoes, foeCount, stepFoe } from './foes';
+import { spawnFoes, foeCount, stepFoe, makeFoe } from './foes';
 import { stepBoss, damageBoss, bossVulnerable, damageWormHead } from './boss';
 import { makeRng, type Rng } from './rng';
 
@@ -112,7 +115,7 @@ const ignite = (s: GameState, cx: number, cy: number): void => {
 const killFoe = (
   s: GameState,
   rng: Rng,
-  f: { x: number; y: number; dead: boolean },
+  f: { x: number; y: number; dead: boolean; kind?: FoeKindId },
   flashy = false
 ): void => {
   f.dead = true;
@@ -120,6 +123,20 @@ const killFoe = (
   splat(s, rng, f.x, f.y, 'foe', 16);
   tallyFoeKill(s); // count toward ink earning (× floor value)
   dropInk(s, rng, f.x, f.y, INK.dropsPerFoe); // spill the currency at the death point
+  // GLOB MOTHER splits into weak children on death — enqueue them (drained after the foe loop).
+  if (f.kind === FoeKind.GlobMother) {
+    for (let i = 0; i < GLOB_MOTHER.children; i++) {
+      const a = (i / GLOB_MOTHER.children) * Math.PI * 2 + rng.next();
+      s.spawnQueue.push(
+        makeFoe(
+          FoeKind.Inkling,
+          f.x + Math.cos(a) * GLOB_MOTHER.scatter,
+          f.y + Math.sin(a) * GLOB_MOTHER.scatter,
+          rng
+        )
+      );
+    }
+  }
 };
 
 /**
@@ -494,6 +511,25 @@ const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void 
       }
     }
   }
+  // THE THREE Rs: the chalk eyes (in turrets[]) must be popped first; bullets hit a live eye, then
+  // (once all are gone) the exposed board core. Eyes move, so test against their current position.
+  if (boss.kind === BossKind.ThreeRs) {
+    for (const t of boss.turrets) {
+      if (t.dead) continue;
+      if ((b.x - t.x) ** 2 + (b.y - t.y) ** 2 < (s.cell * 0.6) ** 2) {
+        t.hp--;
+        boss.hitFlash = 4;
+        for (let i = 0; i < 6; i++) puff(s, rng, t.x, t.y, 'graphite');
+        if (t.hp <= 0) {
+          t.dead = true;
+          for (let i = 0; i < 10; i++) puff(s, rng, t.x, t.y, 'paper');
+        }
+        b.life = 0; // one bullet, one eye hit
+        return;
+      }
+    }
+    // all eyes down → fall through to the generic exposed-core body hit below
+  }
   // Cootie-Catcher: only the open facet damages the core
   if (boss.kind === BossKind.CootieCatcher) {
     const open = boss.facets.find((f) => f.open);
@@ -590,7 +626,11 @@ const updateFire = (s: GameState): void => {
 };
 
 /** Foe kinds that hurt the player on contact (dive-bombers), vs. those that only shoot. */
-const CONTACT_FOES = new Set<number>([FoeKind.Plane, FoeKind.Doodlebug]);
+const CONTACT_FOES = new Set<number>([
+  FoeKind.Plane,
+  FoeKind.Doodlebug,
+  FoeKind.Crumple, // the rolling paper wad stings on contact (it has no shot of its own)
+]);
 
 const updateFoes = (s: GameState, rng: Rng): void => {
   const p = s.player;
@@ -620,6 +660,12 @@ const updateFoes = (s: GameState, rng: Rng): void => {
     }
   }
   s.foes = s.foes.filter((f) => !f.dead);
+  // drain foes born this tick (sprout buds, glob-mother splits) AFTER the filter, so they aren't
+  // stepped until next tick and survive this frame's cull. Never mutates s.foes mid-loop.
+  if (s.spawnQueue.length > 0) {
+    s.foes.push(...s.spawnQueue);
+    s.spawnQueue.length = 0;
+  }
 };
 
 const updateFoeBullets = (s: GameState, rng: Rng): void => {
@@ -749,6 +795,26 @@ const updateInkDrops = (s: GameState): void => {
   s.inkDrops = remaining;
 };
 
+/**
+ * Boss health pickups: a slain boss drops one heart at its death point. Walking over it restores 1 HP,
+ * capped at PLAYER.startHp (3) — if the player is already full it's still consumed but heals nothing.
+ * Unlike ink, these don't magnet; the player chooses to grab it before taking the tear.
+ */
+const updateHealthDrops = (s: GameState): void => {
+  if (s.healthDrops.length === 0) return;
+  const p = s.player;
+  if (p.hp <= 0) return; // dead players don't pick up
+  const remaining: typeof s.healthDrops = [];
+  for (const d of s.healthDrops) {
+    if (Math.hypot(p.x - d.x, p.y - d.y) <= HEALTH_DROP.pickupDist + p.r) {
+      p.hp = Math.min(PLAYER.startHp, p.hp + 1); // heal 1, capped at the max (no-op if already full)
+    } else {
+      remaining.push(d);
+    }
+  }
+  s.healthDrops = remaining;
+};
+
 /** Place the exit tear once the room is clear, then advance when the player reaches it. */
 const updateExit = (game: Game): void => {
   const s = game.state;
@@ -868,12 +934,15 @@ export const update = (game: Game, input: Input): void => {
   updateInkPools(s, game.rng);
 
   if (bossAliveBefore && s.boss && s.boss.dead) {
-    // boss just died: a 10-drop ink geyser at its core + a boss kill tallied for this floor
+    // boss just died: a 10-drop ink geyser at its core + a boss kill tallied for this floor + a
+    // single health pickup at the death point (capped on pickup; see updateHealthDrops).
     s.bossKillsByFloor[s.floor] = (s.bossKillsByFloor[s.floor] ?? 0) + 1;
     dropInk(s, game.rng, s.boss.x, s.boss.y, INK.dropsPerBoss);
+    s.healthDrops.push({ x: s.boss.x, y: s.boss.y });
   }
 
   updateInkDrops(s);
+  updateHealthDrops(s);
   updateParticles(s);
 
   if (s.player.hp <= 0) {

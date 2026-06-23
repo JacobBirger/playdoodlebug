@@ -3,15 +3,48 @@
  * movement & fire patterns, not HP. Pure + deterministic via the passed Rng.
  */
 import type { Rng } from './rng';
-import { FOE, FOE_BULLET, PENS, RED_TANK, BLACK_TANK, foeBaseHp } from './constants';
-import { FoeKind, PenId, type Foe, type FoeKindId, type GameState } from './types';
-import { moveCircle, solidAt } from './world';
+import {
+  FOE,
+  FOE_BULLET,
+  PENS,
+  RED_TANK,
+  BLACK_TANK,
+  CRUMPLE,
+  INKLING,
+  PAPERCLIP,
+  SPROUT,
+  STAPLE_GUN,
+  SMUDGE_WRAITH,
+  GLOB_MOTHER,
+  foeBaseHp,
+} from './constants';
+import { Cell, FoeKind, PenId, type Foe, type FoeKindId, type GameState } from './types';
+import { cellAt, moveCircle, solidAt } from './world';
 
 /** Which foe kinds are allowed to appear on a given floor (ramp in variety with depth). */
 const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
-  [FoeKind.Scribble, FoeKind.Spiral],
-  [FoeKind.Scribble, FoeKind.Spiral, FoeKind.Spitwad, FoeKind.Plane],
+  // Floor 0 (The Margins): baseline + the early-page bestiary (Crumple/Inkling/PaperClip/Sprout)
+  [
+    FoeKind.Scribble,
+    FoeKind.Spiral,
+    FoeKind.Crumple,
+    FoeKind.Inkling,
+    FoeKind.PaperClip,
+    FoeKind.DoodleSprout,
+  ],
+  // Floor 1 (Detention): adds spitwads & planes; still keeps the early creatures
+  [
+    FoeKind.Scribble,
+    FoeKind.Spiral,
+    FoeKind.Spitwad,
+    FoeKind.Plane,
+    FoeKind.Crumple,
+    FoeKind.Inkling,
+    FoeKind.PaperClip,
+    FoeKind.DoodleSprout,
+  ],
   // The Box Fort onward gets the RED TANK (its bouncing, box-busting shot belongs among the boxes)
+  // plus the late creatures (Staple Gun, Smudge Wraith). The early bestiary drops out here.
   [
     FoeKind.Scribble,
     FoeKind.Spiral,
@@ -20,7 +53,10 @@ const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
     FoeKind.Pushpin,
     FoeKind.Doodlebug,
     FoeKind.RedTank,
+    FoeKind.StapleGun,
+    FoeKind.SmudgeWraith,
   ],
+  // The Last Page: the full late roster, adding erasers + the Glob Mother
   [
     FoeKind.Scribble,
     FoeKind.Spiral,
@@ -30,10 +66,17 @@ const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
     FoeKind.Eraser,
     FoeKind.Doodlebug,
     FoeKind.RedTank,
+    FoeKind.StapleGun,
+    FoeKind.SmudgeWraith,
+    FoeKind.GlobMother,
   ],
 ];
 
-const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe => ({
+/** Is this pixel position over a pencil-smudge cell? (Smudge Wraith's invulnerability cover.) */
+export const onSmudge = (s: GameState, px: number, py: number): boolean =>
+  cellAt(s, Math.floor(px / s.cell), Math.floor(py / s.cell)) === Cell.Smudge;
+
+export const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe => ({
   kind,
   x,
   y,
@@ -42,7 +85,8 @@ const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe => ({
   dir: rng.range(0, Math.PI * 2),
   turn: 0,
   fire: 40 + rng.range(0, 80),
-  phase: rng.range(0, Math.PI * 2),
+  // StapleGun uses phase as an integer burst counter — it must start at a clean 0, not a random float.
+  phase: kind === FoeKind.StapleGun ? 0 : rng.range(0, Math.PI * 2),
   shielded: kind === FoeKind.Pushpin,
   marked: false,
   hp: foeBaseHp(kind),
@@ -96,7 +140,7 @@ const fireAt = (
   s: GameState,
   f: Foe,
   ang: number,
-  speed = FOE_BULLET.speed,
+  speed: number = FOE_BULLET.speed,
   bnc = 0,
   pierce = 0
 ): void => {
@@ -326,6 +370,125 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
       } else if (f.fire <= 0) {
         f.fire = 8; // no good shot — recheck soon rather than burning the full cooldown
       }
+      break;
+    }
+    case FoeKind.Crumple: {
+      // a wad of paper that ROLLS in a straight line and ricochets off walls like a bullet. No
+      // shooting — a telegraphed, dodgeable contact hazard (it's on CONTACT_FOES). f.dir = heading.
+      const sp = CRUMPLE.speed;
+      const nx = f.x + Math.cos(f.dir) * sp;
+      const ny = f.y + Math.sin(f.dir) * sp;
+      // axis-separated bounce: flip whichever axis is blocked ahead (mirrors the bullet ricochet)
+      if (solidAt(s, nx, f.y)) f.dir = Math.PI - f.dir;
+      else f.x = nx;
+      if (solidAt(s, f.x, ny)) f.dir = -f.dir;
+      else f.y = ny;
+      f.phase += 0.25; // tumble for the render
+      f.ang = f.phase;
+      break;
+    }
+    case FoeKind.Inkling: {
+      // timid: drifts AWAY from the player; only fires a slow weak shot when cornered (player close).
+      f.turn--;
+      if (f.turn <= 0) {
+        // mostly flee, with a little wander jitter so it doesn't beeline into a corner forever
+        f.dir = toPlayer + Math.PI + (rng.next() - 0.5) * 1.2;
+        f.turn = 24 + rng.range(0, 24);
+      }
+      moveCircle(s, f, f.x + Math.cos(f.dir) * INKLING.speed, f.y + Math.sin(f.dir) * INKLING.speed);
+      f.ang += (((toPlayer - f.ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.2;
+      f.fire--;
+      if (f.fire <= 0 && dist < INKLING.fireRange * s.cell) {
+        f.fire = INKLING.fireMin + rng.range(0, INKLING.fireRange2);
+        fireAt(s, f, toPlayer, INKLING.shotSpeed);
+      }
+      break;
+    }
+    case FoeKind.PaperClip: {
+      // skitters in quick short hops in random directions; harmless (contact-only). Pure movement.
+      f.turn--;
+      if (f.turn <= 0) {
+        f.dir = rng.range(0, Math.PI * 2);
+        f.turn = PAPERCLIP.hopMin + rng.range(0, PAPERCLIP.hopRange);
+      }
+      moveCircle(
+        s,
+        f,
+        f.x + Math.cos(f.dir) * PAPERCLIP.speed,
+        f.y + Math.sin(f.dir) * PAPERCLIP.speed
+      );
+      f.ang = f.dir;
+      break;
+    }
+    case FoeKind.DoodleSprout: {
+      // stationary blob that buds ONE weak scribble on a timer, capped so at most SPROUT.maxChildren
+      // loose scribbles are alive at once (counting the live scribbles in the room — typically there's
+      // one sprout per room, so this reads as "its" budget and refills as you mop the children up).
+      f.ang = toPlayer; // it "faces" the player for flavour but never moves
+      f.fire--;
+      if (f.fire <= 0) {
+        const liveScribbles = s.foes.reduce(
+          (n, o) => n + (o.kind === FoeKind.Scribble && !o.dead ? 1 : 0),
+          0
+        );
+        if (liveScribbles < SPROUT.maxChildren) {
+          // bud a scribble just beside the sprout; defer the actual add to the spawn queue
+          const a = rng.range(0, Math.PI * 2);
+          s.spawnQueue.push(
+            makeFoe(FoeKind.Scribble, f.x + Math.cos(a) * s.cell, f.y + Math.sin(a) * s.cell, rng)
+          );
+          f.fire = SPROUT.budMin + rng.range(0, SPROUT.budRange);
+        } else {
+          f.fire = 30; // budget full — recheck soon
+        }
+      }
+      break;
+    }
+    case FoeKind.StapleGun: {
+      // stationary turret: fires a tight 3-shot burst of fast staples, then a long reload.
+      // f.phase = staples left in the current burst; f.fire = frames until the next staple/reload.
+      f.ang = toPlayer;
+      f.fire--;
+      if (f.fire <= 0) {
+        if (f.phase <= 0) f.phase = STAPLE_GUN.burst; // load a fresh burst
+        const spread = (rng.next() - 0.5) * 2 * STAPLE_GUN.spread;
+        fireAt(s, f, toPlayer + spread, STAPLE_GUN.shotSpeed);
+        f.phase -= 1;
+        f.fire =
+          f.phase > 0
+            ? STAPLE_GUN.burstGap
+            : STAPLE_GUN.reloadMin + rng.range(0, STAPLE_GUN.reloadRange);
+      }
+      break;
+    }
+    case FoeKind.SmudgeWraith: {
+      // stalker: drifts toward the player; invulnerable while standing on a smudge cell (melts into
+      // the pencil shading). The shield is read by foeInvulnerable in update.ts.
+      f.shielded = onSmudge(s, f.x, f.y);
+      moveCircle(
+        s,
+        f,
+        f.x + Math.cos(toPlayer) * SMUDGE_WRAITH.speed,
+        f.y + Math.sin(toPlayer) * SMUDGE_WRAITH.speed
+      );
+      f.ang += (((toPlayer - f.ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * 0.15;
+      break;
+    }
+    case FoeKind.GlobMother: {
+      // a slow 2-HP ooze that creeps toward the player; it splits into weak children on death
+      // (handled in update.ts updateFoes when it dies). Here it just oozes + faces the player.
+      f.turn--;
+      if (f.turn <= 0) {
+        f.dir = toPlayer + (rng.next() - 0.5) * 0.8;
+        f.turn = 40 + rng.range(0, 40);
+      }
+      moveCircle(
+        s,
+        f,
+        f.x + Math.cos(f.dir) * GLOB_MOTHER.speed,
+        f.y + Math.sin(f.dir) * GLOB_MOTHER.speed
+      );
+      f.ang = f.dir;
       break;
     }
     case FoeKind.Scribble:

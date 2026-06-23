@@ -1,13 +1,46 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './state';
 import { update } from './update';
-import { cellAt, hitCard, setCell } from './world';
-import { emptyInput, Cell, PenId } from './types';
+import { buildRoom, cellAt, hitCard, setCell } from './world';
+import { emptyInput, Cell, PenId, RoomKind, type GameState, type RoomKindId } from './types';
+import { makeRng } from './rng';
 import { CARD_HP } from './constants';
 
 const COLS = 18;
 const ROWS = 13;
 const CELL = 44;
+
+const countCell = (s: GameState, cell: number): number => {
+  let n = 0;
+  for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++) if (s.grid[y]![x] === cell) n++;
+  return n;
+};
+
+/** Flood-fill from the player's spawn cell over non-Tape cells; returns the reachable set size. */
+const reachableFromSpawn = (s: GameState): Set<string> => {
+  const start = `${Math.floor(s.player.x / s.cell)},${Math.floor(s.player.y / s.cell)}`;
+  const seen = new Set<string>([start]);
+  const stack = [start];
+  while (stack.length > 0) {
+    const [cx, cy] = stack.pop()!.split(',').map(Number) as [number, number];
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= s.cols || ny >= s.rows) continue;
+      const k = `${nx},${ny}`;
+      if (seen.has(k)) continue;
+      if (s.grid[ny]![nx] === Cell.Tape) continue; // Tape is the only impassable-here wall (cardboard breaks)
+      seen.add(k);
+      stack.push(k);
+    }
+  }
+  return seen;
+};
 
 describe('cardboard boxes', () => {
   it('take 3 hits to break (CARD_HP)', () => {
@@ -45,6 +78,54 @@ describe('cardboard boxes', () => {
     expect(g.state.bullets.length).toBe(0); // the shot died on the first box
     expect(cellAt(g.state, 6, 6)).toBe(Cell.Empty); // first box erased
     expect(cellAt(g.state, 7, 6)).toBe(Cell.Cardboard); // second box untouched
+  });
+});
+
+describe('buildRoom — fuller Battle-City pillar grid', () => {
+  const buildAt = (seed: number, roomKind: RoomKindId, surface = 0): GameState => {
+    const g = createGame(seed, COLS, ROWS, CELL);
+    g.state.roomKind = roomKind;
+    buildRoom(g.state, makeRng(seed >>> 0), surface);
+    return g.state;
+  };
+
+  it('is deterministic: same seed ⇒ byte-identical grid', () => {
+    const a = buildAt(0x1234, RoomKind.Enemy);
+    const b = buildAt(0x1234, RoomKind.Enemy);
+    expect(JSON.stringify(a.grid)).toBe(JSON.stringify(b.grid));
+  });
+
+  it('packs a non-boss room with many tape pillars (the ricochet surface)', () => {
+    // average tape count across several seeds — the pillar grid should add a lot of indestructible
+    // structure beyond the 2*(COLS+ROWS)-4 = 58-cell border.
+    const border = 2 * (COLS + ROWS) - 4;
+    let total = 0;
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+    for (const seed of seeds) total += countCell(buildAt(seed, RoomKind.Enemy), Cell.Tape);
+    const avgInterior = total / seeds.length - border;
+    expect(avgInterior).toBeGreaterThan(12); // clearly fuller than the old ~handful of clusters
+  });
+
+  it('keeps boss arenas open (no dense pillar grid)', () => {
+    const border = 2 * (COLS + ROWS) - 4;
+    const s = buildAt(42, RoomKind.Boss);
+    expect(countCell(s, Cell.Tape) - border).toBeLessThan(12); // sparse loose clusters only
+  });
+
+  it('always leaves the spawn reachable to most of the open floor (no sealed pockets)', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const kinds: RoomKindId[] = [RoomKind.Enemy, RoomKind.Boss];
+      for (const kind of kinds) {
+        const s = buildAt(seed, kind, seed % 4);
+        const reach = reachableFromSpawn(s);
+        // count open (non-tape) interior cells; nearly all must be reachable from spawn.
+        let open = 0;
+        for (let y = 1; y < s.rows - 1; y++)
+          for (let x = 1; x < s.cols - 1; x++) if (s.grid[y]![x] !== Cell.Tape) open++;
+        // at least 90% of open cells connect to the spawn — guards against carved-off pockets.
+        expect(reach.size).toBeGreaterThan(open * 0.9);
+      }
+    }
   });
 });
 

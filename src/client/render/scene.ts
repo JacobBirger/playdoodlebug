@@ -181,6 +181,23 @@ export const renderScene = (
     wcircle(ctx, b, d.x, d.y, 3.6, 0.8);
   }
 
+  // boss health pickups — a little hand-drawn heart that bobs at the death point
+  for (const d of s.healthDrops) {
+    const bob = Math.sin(b.frame * 0.12 + d.x) * 2;
+    const cx = d.x;
+    const cy = d.y + bob;
+    ctx.fillStyle = PALETTE.margin; // red, like the margin rule
+    ctx.beginPath();
+    // a simple heart: two top lobes + a point
+    ctx.moveTo(cx, cy + 5);
+    ctx.bezierCurveTo(cx - 8, cy - 3, cx - 4, cy - 8, cx, cy - 3);
+    ctx.bezierCurveTo(cx + 4, cy - 8, cx + 8, cy - 3, cx, cy + 5);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
   // player (blink during i-frames)
   if (s.player.hp > 0) {
     const blink = s.player.inv > 0 && (b.frame >> 2) & 1;

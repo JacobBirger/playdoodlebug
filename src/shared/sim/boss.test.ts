@@ -4,7 +4,7 @@ import { bossHp, damageBoss, bossVulnerable, damageWormHead } from './boss';
 import { makeRng } from './rng';
 import { update } from './update';
 import { emptyInput, BossKind, PenId, RoomKind, type Bullet } from './types';
-import { BOSS_BASE_HP, ERASER, SCORCH, WORM } from './constants';
+import { BOSS_BASE_HP, ERASER, SCORCH, WORM, DICE_TOWER } from './constants';
 
 const COLS = 20;
 const ROWS = 15;
@@ -19,13 +19,16 @@ const enterBoss = (seed: number, floor: number) => {
   return game;
 };
 
-/** Find a floor-0 seed whose deterministic boss roll lands on `kind` (Blot or CrayonWorm). */
-const seedFor = (kind: number): number => {
-  for (let seed = 1; seed < 500; seed++) {
-    if (enterBoss(seed, 0).state.boss?.kind === kind) return seed;
+/** Find a seed on `floor` whose deterministic boss roll lands on `kind`. */
+const seedForFloor = (kind: number, floor: number): number => {
+  for (let seed = 1; seed < 2000; seed++) {
+    if (enterBoss(seed, floor).state.boss?.kind === kind) return seed;
   }
-  throw new Error('no seed found for boss kind ' + kind);
+  throw new Error(`no seed found for boss kind ${kind} on floor ${floor}`);
 };
+
+/** Find a floor-0 seed whose deterministic boss roll lands on `kind` (Blot or CrayonWorm). */
+const seedFor = (kind: number): number => seedForFloor(kind, 0);
 
 describe('bosses', () => {
   it('HP = base × floor (1-indexed)', () => {
@@ -35,11 +38,18 @@ describe('bosses', () => {
   });
 
   it('a Boss room spawns the floor-appropriate boss, not a foe squad', () => {
-    // floor 0 rolls Blot OR the alternative Crayon Worm (deterministic from the room seed)
+    // floors 0–2 each roll their primary OR an alternative (deterministic from the room seed);
+    // floor 3 (THE HAND) is constant — the final reveal has no alternative.
     expect([BossKind.Blot, BossKind.CrayonWorm]).toContain(enterBoss(1, 0).state.boss?.kind);
-    expect(enterBoss(1, 1).state.boss?.kind).toBe(BossKind.Fortress);
-    expect(enterBoss(1, 2).state.boss?.kind).toBe(BossKind.CootieCatcher);
+    expect([BossKind.Fortress, BossKind.ThreeRs]).toContain(enterBoss(1, 1).state.boss?.kind);
+    expect([BossKind.CootieCatcher, BossKind.DiceTower]).toContain(enterBoss(1, 2).state.boss?.kind);
     expect(enterBoss(1, 3).state.boss?.kind).toBe(BossKind.Hand);
+  });
+
+  it('THE HAND is constant on floor 3 — no alternative ever rolls', () => {
+    for (let seed = 1; seed < 80; seed++) {
+      expect(enterBoss(seed, 3).state.boss?.kind).toBe(BossKind.Hand);
+    }
   });
 
   it('the Fortress core is invulnerable until all turrets are destroyed', () => {
@@ -64,6 +74,60 @@ describe('bosses', () => {
     game.state.boss!.dead = true;
     update(game, idle);
     expect(game.state.exit).not.toBeNull();
+  });
+
+  // land a lethal blow on a Blot (always-vulnerable core) so the boss dies DURING the tick — that's
+  // what triggers the on-death drop (the death TRANSITION, not a pre-set dead flag).
+  const killBlotInTick = (game: ReturnType<typeof enterBoss>): void => {
+    const boss = game.state.boss!;
+    boss.hp = 1;
+    const bullet: Bullet = {
+      x: boss.x,
+      y: boss.y,
+      vx: 0,
+      vy: 0,
+      bnc: 0,
+      life: 10,
+      foe: false,
+      pen: PenId.Pencil,
+      pierce: 0,
+      bounced: false,
+      boxBounced: false,
+    };
+    game.state.bullets.push(bullet);
+    update(game, emptyInput());
+  };
+
+  it('a slain boss drops a health pickup that heals the player (capped at 3)', () => {
+    const game = enterBoss(seedFor(BossKind.Blot), 0);
+    const s = game.state;
+    s.player.x = 2 * CELL; // park the player away from the boss core so it isn't grabbed instantly
+    s.player.y = 2 * CELL;
+    s.player.hp = 1; // hurt going into the kill
+    killBlotInTick(game);
+    expect(s.boss!.dead).toBe(true);
+    expect(s.healthDrops.length).toBe(1); // one heart dropped at the boss core
+    // walk onto the pickup
+    s.player.x = s.healthDrops[0]!.x;
+    s.player.y = s.healthDrops[0]!.y;
+    update(game, emptyInput());
+    expect(s.player.hp).toBe(2); // restored exactly 1
+    expect(s.healthDrops.length).toBe(0); // consumed
+  });
+
+  it('the boss health pickup never takes the player above 3 (no-op when full)', () => {
+    const game = enterBoss(seedFor(BossKind.Blot), 0);
+    const s = game.state;
+    s.player.x = 2 * CELL;
+    s.player.y = 2 * CELL;
+    s.player.hp = 3; // already full
+    killBlotInTick(game);
+    expect(s.healthDrops.length).toBe(1);
+    s.player.x = s.healthDrops[0]!.x;
+    s.player.y = s.healthDrops[0]!.y;
+    update(game, emptyInput());
+    expect(s.player.hp).toBe(3); // capped — still 3, not 4
+    expect(s.healthDrops.length).toBe(0); // still consumed
   });
 
   it('killing the boss + reaching the tear advances the floor', () => {
@@ -211,5 +275,71 @@ describe('bosses', () => {
       update(game, emptyInput());
       expect(s.player.hp).toBeLessThan(before);
     });
+  });
+
+  describe('THE THREE Rs (alt floor 1)', () => {
+    it('rolls on floor 1 for some seed and seats three chalk eyes', () => {
+      const game = enterBoss(seedForFloor(BossKind.ThreeRs, 1), 1);
+      const boss = game.state.boss!;
+      expect(boss.kind).toBe(BossKind.ThreeRs);
+      expect(boss.turrets.length).toBe(3);
+      expect(boss.turrets.every((t) => !t.dead)).toBe(true);
+    });
+
+    it('the core is invulnerable until every eye is popped', () => {
+      const game = enterBoss(seedForFloor(BossKind.ThreeRs, 1), 1);
+      const boss = game.state.boss!;
+      expect(bossVulnerable(boss)).toBe(false);
+      const before = boss.hp;
+      damageBoss(boss, 5); // no-op while any eye lives
+      expect(boss.hp).toBe(before);
+      boss.turrets.forEach((t) => (t.dead = true));
+      expect(bossVulnerable(boss)).toBe(true);
+      damageBoss(boss, 5);
+      expect(boss.hp).toBe(before - 5);
+    });
+  });
+
+  describe('THE DICE TOWER (alt floor 2)', () => {
+    it('rolls on floor 2 for some seed and starts vulnerable at full tiers', () => {
+      const game = enterBoss(seedForFloor(BossKind.DiceTower, 2), 2);
+      const boss = game.state.boss!;
+      expect(boss.kind).toBe(BossKind.DiceTower);
+      expect(bossVulnerable(boss)).toBe(true); // no shield — always hittable
+      expect(boss.stage).toBe(DICE_TOWER.tiers);
+    });
+
+    it('sheds a cube minion and drops a tier when HP crosses a threshold', () => {
+      const game = enterBoss(seedForFloor(BossKind.DiceTower, 2), 2);
+      const s = game.state;
+      const boss = s.boss!;
+      const foesBefore = s.foes.length;
+      // knock it just past the first tier threshold (maxHp*2/3), then step once to process the shed
+      boss.hp = Math.floor(boss.maxHp * 0.66) - 1;
+      update(game, emptyInput());
+      expect(boss.stage).toBe(DICE_TOWER.tiers - 1); // lost a tier
+      expect(s.foes.length).toBeGreaterThan(foesBefore); // spat out a cube minion
+    });
+
+    it('its room only opens a tear once the boss is dead', () => {
+      const game = enterBoss(seedForFloor(BossKind.DiceTower, 2), 2);
+      const idle = emptyInput();
+      for (let i = 0; i < 20; i++) update(game, idle);
+      expect(game.state.exit).toBeNull();
+      game.state.boss!.dead = true;
+      update(game, idle);
+      expect(game.state.exit).not.toBeNull();
+    });
+  });
+
+  it('the new alt bosses step deterministically for a fixed seed', () => {
+    const run = (kind: number, floor: number) => {
+      const game = enterBoss(seedForFloor(kind, floor), floor);
+      const idle = emptyInput();
+      for (let i = 0; i < 300; i++) update(game, idle);
+      return JSON.stringify(game.state);
+    };
+    expect(run(BossKind.ThreeRs, 1)).toBe(run(BossKind.ThreeRs, 1));
+    expect(run(BossKind.DiceTower, 2)).toBe(run(BossKind.DiceTower, 2));
   });
 });

@@ -16,6 +16,12 @@ export const PLAYER = {
   glueFrames: 30, // how long a glue touch sticks
 } as const;
 
+/** A boss drops one HEALTH pickup on death; touching it restores 1 HP, capped at PLAYER.startHp (3). */
+export const HEALTH_DROP = {
+  /** how close (px) the player must get to absorb the pickup */
+  pickupDist: 22,
+} as const;
+
 export const FOE = {
   radius: 13,
   speed: 1.25,
@@ -171,8 +177,103 @@ export const BLACK_TANK = {
   losAimDot: 0.5,
 } as const;
 
-/** Base hit points for a foe kind — 1 for every grunt (one-hit), 2 for the BLACK TANK. */
-export const foeBaseHp = (kind: number): number => (kind === FoeKind.BlackTank ? BLACK_TANK.hp : 1);
+/**
+ * CRUMPLE (FoeKind.Crumple): a wad of paper that rolls in a straight line and ricochets off walls
+ * like a bullet. No shooting — a telegraphed, dodgeable contact hazard for the opening pages.
+ */
+export const CRUMPLE = {
+  /** roll speed (px/frame) — slow enough to read & dodge */
+  speed: 1.7,
+} as const;
+
+/**
+ * INKLING (FoeKind.Inkling): a timid ink-blot that drifts AWAY from the player and only fires a
+ * slow, weak shot when the player closes inside `fireRange`. Teaches the player to chase & aim.
+ */
+export const INKLING = {
+  /** flee speed (px/frame) */
+  speed: 1.5,
+  /** only shoots when the player is within this many cells */
+  fireRange: 3,
+  /** frames between shots while cornered */
+  fireMin: 70,
+  fireRange2: 50,
+  /** its shot is slower than a standard foe bullet */
+  shotSpeed: 3,
+} as const;
+
+/**
+ * PAPER CLIP (FoeKind.PaperClip): skitters in quick short hops in random directions. Effectively
+ * harmless (contact-only); a lively warm-up target that rewards leading your shots.
+ */
+export const PAPERCLIP = {
+  /** hop speed (px/frame) while skittering */
+  speed: 3.2,
+  /** frames between re-rolling a new random hop heading (min + rng up to range) */
+  hopMin: 12,
+  hopRange: 8,
+} as const;
+
+/**
+ * DOODLE SPROUT (FoeKind.DoodleSprout): a stationary blob that buds one weak SCRIBBLE on a timer,
+ * capped at `maxChildren` alive at once. A soft "kill the source" puzzle. Never moves.
+ */
+export const SPROUT = {
+  /** frames between buds (min + rng up to range) */
+  budMin: 150,
+  budRange: 90,
+  /** most children it keeps alive at once (tracked in f.phase) */
+  maxChildren: 2,
+} as const;
+
+/**
+ * STAPLE GUN (FoeKind.StapleGun): a stationary turret that fires a tight 3-shot burst of fast
+ * staples, then a long reload. Punishes standing still in its lane.
+ */
+export const STAPLE_GUN = {
+  /** shots per burst */
+  burst: 3,
+  /** frames between the shots WITHIN a burst */
+  burstGap: 7,
+  /** frames of reload after a burst (min + rng up to range) */
+  reloadMin: 90,
+  reloadRange: 50,
+  /** staple speed (px/frame) — faster than a normal foe bullet */
+  shotSpeed: 6,
+  /** aim spread of the burst (radians, ±) */
+  spread: 0.12,
+} as const;
+
+/**
+ * SMUDGE WRAITH (FoeKind.SmudgeWraith): a stalker that drifts toward the player and is invulnerable
+ * while standing on a smudge cell (it "melts" into the pencil shading). Killable only in the open.
+ */
+export const SMUDGE_WRAITH = {
+  /** chase speed (px/frame) */
+  speed: 1.4,
+} as const;
+
+/**
+ * GLOB MOTHER (FoeKind.GlobMother): a 2-HP ink glob that splits into two weak children on death.
+ * A satisfying late finisher — clear the mother, then mop up the splatter.
+ */
+export const GLOB_MOTHER = {
+  hp: 2,
+  /** slow ooze toward the player (px/frame) */
+  speed: 0.9,
+  /** how many children it spits on death */
+  children: 2,
+  /** how far (px) the children scatter from the death point */
+  scatter: 22,
+} as const;
+
+/** Base hit points for a foe kind — 1 for every grunt (one-hit), 2 for the BLACK TANK & GLOB MOTHER. */
+export const foeBaseHp = (kind: number): number =>
+  kind === FoeKind.BlackTank
+    ? BLACK_TANK.hp
+    : kind === FoeKind.GlobMother
+      ? GLOB_MOTHER.hp
+      : 1;
 
 export const SCORCH = {
   count: 7,
@@ -281,6 +382,55 @@ export const WORM = {
   minSplitSegs: 5,
   /** trail buffer length — enough head history for the longest body to follow with lag */
   trailLen: 200,
+} as const;
+
+/**
+ * THE THREE Rs (alt floor-2 / Detention boss). A chalkboard with three roaming "eyes" of chalk (Isaac
+ * Peep-style): each eye orbits the board and fires; the board core is shielded until all three pop.
+ * Reuses the Fortress turret array (boss.turrets) for the eyes.
+ */
+export const THREE_RS = {
+  /** number of chalk eyes (weak points to clear) */
+  eyes: 3,
+  /** hp per eye */
+  eyeHp: 2,
+  /** orbit radius of the eyes around the board core, in cells */
+  orbitCells: 3.2,
+  /** orbit angular speed (radians/frame) */
+  orbitSpeed: 0.018,
+  /** frames between eye volleys while any eye lives */
+  eyeFire: 70,
+  /** eye bullet speed (px/frame) */
+  eyeShot: 3.2,
+  /** frames between shots once the core is exposed (faster — the finish) */
+  coreFire: 24,
+  /** exposed-core bullet speed */
+  coreShot: 4,
+} as const;
+
+/**
+ * THE DICE TOWER (alt floor-3 / Box Fort boss). A stack of cardboard cubes that hops/charges at the
+ * player (Isaac Dingle-style) and sheds a tumbling cube minion each time it loses a tier. Always
+ * vulnerable; its threat is the telegraphed slam + the minions. Reuses boss.stage (tier), boss.field
+ * (telegraph/landing radius), boss.phase (anim) and boss.fire (cadence) — no new Boss fields.
+ */
+export const DICE_TOWER = {
+  /** starting tier count (cubes in the stack); sheds one per HP threshold crossed */
+  tiers: 3,
+  /** frames it drifts/rests between hops */
+  restFrames: 70,
+  /** frames of wind-up (shaking + growing telegraph) before a hop */
+  windupFrames: 40,
+  /** frames it spends charging toward the locked target point */
+  chargeFrames: 18,
+  /** charge speed (px/frame) while hopping toward the player */
+  chargeSpeed: 6.5,
+  /** drift speed while resting (px/frame) */
+  driftSpeed: 0.8,
+  /** number of bullets in the slam ring on landing */
+  slamRing: 10,
+  /** slam-ring bullet speed (px/frame) */
+  slamShot: 3.2,
 } as const;
 
 /**
