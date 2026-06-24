@@ -355,7 +355,9 @@ const RunOverlay = ({
   return (
     <div className="overlay" role="dialog" aria-label="run results">
       <div className="overlay-card">
-        <h2 className="overlay-title">{result.won ? 'the bell rang.' : 'crumpled.'}</h2>
+        <h2 className="overlay-title">
+          {result.reachedCover ? '✸ the cover.' : result.won ? 'the bell rang.' : 'crumpled.'}
+        </h2>
         <p className="overlay-share">{shareLine(result)}</p>
         {card}
         <div className="overlay-stats">
@@ -377,7 +379,14 @@ const RunOverlay = ({
                 >
                   <span className="lb-rank">#{e.rank}</span>
                   <TankAvatar profile={board.profiles[e.username]} size={26} />
-                  <span className="lb-name">{e.username}</span>
+                  <span className="lb-name">
+                    {e.username}
+                    {e.reachedCover && (
+                      <span className="lb-cover" title="reached The Cover" aria-label="reached The Cover">
+                        {' '}✸
+                      </span>
+                    )}
+                  </span>
                   <span className="lb-depth">depth {e.depth}</span>
                   <span className="lb-time">{e.seconds}s</span>
                 </li>

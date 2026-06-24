@@ -153,6 +153,11 @@ body,
   color: var(--graphite);
   font-size: 13px;
 }
+/* ENDGAME — the "reached The Cover" badge star on a leaderboard row */
+.lb-cover {
+  color: var(--margin);
+  font-weight: bold;
+}
 .overlay-board-me {
   margin-top: 8px;
   font-size: 14px;

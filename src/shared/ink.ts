@@ -26,9 +26,10 @@ export type BankRunRequest = {
   pool: ReplayPoolRoom[];
 };
 
-/** The server's authoritative response after banking a run. */
+/** The server's authoritative response after banking a run. `reachedCover` is read from the REPLAYED
+ *  state (never the client) — it doubles as the trust anchor for the "reached The Cover" badge. */
 export type BankRunResult =
-  | { ok: true; earned: number; balance: number; alreadyBanked: boolean }
+  | { ok: true; earned: number; balance: number; alreadyBanked: boolean; reachedCover: boolean }
   | { ok: false; reason: string };
 
 /** A player's wallet read. */

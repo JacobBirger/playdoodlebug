@@ -333,6 +333,45 @@ Phase-4 scope note: scoring/badge/server-auth is Phase 5 — clearing the Cover 
 run at `Won` like any clear. Balance (the +3 lamination buffer vs. pattern density) gets its pass in
 Phase 5; the numbers all live in `STUDENT`.
 
+## Phase 5 — DONE (scoring, badge, server-auth, polish)
+
+The endgame is complete. Clearing The Cover is the provable top score, the "reached The Cover" badge
+is server-validated, and nothing in the endgame is client-trusted.
+
+Implemented:
+- **Score** (`score.ts`): `RunScore.reachedCover` (= `state.reachedCover && won`, sim-derived). A Cover
+  clear adds `COVER_BAND = 100 × DEPTH_BAND` — a full max run tops out ≈ 33 bands, so a Cover clear is
+  **provably unbeatable by any non-Cover route** (test). `shareLine` celebrates it.
+- **Server-authoritative badge** — the trust anchor: `bankRun` (which already re-simulates the replay
+  for ink) reads `reachedCover` from the **re-simulated** state (`state.reachedCover && phase === Won`,
+  Daily only) — never the client. On a true clear it persists the badge per-date
+  (`server/core/cover.ts` `markReachedCover`) and sets a Cover Reddit flair. `BankRunResult.reachedCover`
+  is returned (read from the replay, not the request).
+- **Surfacing**: `LeaderboardEntry.reachedCover` populated in `getLeaderboard` from the badge set
+  (`getReachedCover`); `updateFlairForDepth` now defers to the Cover badge (the Cover flair outranks the
+  depth rank, so the rarer achievement isn't overwritten by the race between submit/bank). Client board
+  shows a ✸ on flagged rows, and the result card title/share line celebrate a Cover clear (`game.tsx`,
+  `.lb-cover` CSS).
+- **Anti-cheat boundary intact**: the leaderboard `total` includes `COVER_BAND` (sim-derived via
+  `computeScore`), but the BADGE — the durable "I beat the Student" claim — is only ever set from the
+  server re-sim. A client lying about `reachedCover`/`total` can't earn the badge (it's not read from
+  the submit payload).
+- **Balance pass**: a maxed normal run vs. a modest Cover clear — the Cover wins (test). Survivability
+  floor proven: a do-nothing player survives the Student's opening ~2s on the +3 lamination buffer, and
+  lamination is spent before hp. Student numbers (hp 90; Press-Harder +3 ⇒ 3 dmg/hit ⇒ ~30 hits/~14s)
+  all live in `STUDENT` for further tuning.
+- **Docs**: README endgame section + leaderboard note; NOTES.md D-006 decision-log entry.
+- Gate green: type-check, eslint, **214** tests, build.
+
+## Endgame complete
+
+`end-0` … `end-5` on branch `endgame`. The four pillars held throughout: **deterministic** (all
+Altar/Pact/Monument/Cover generation flows from the daily seed), **server-authoritative** (score band
+is sim-derived; the badge is set only from the re-sim), **run-scoped** (Pacts, hearts, pencil pieces,
+lamination live in the sim and reset per run; only the final score + badge persist), and **fully
+reskinned** (page-corner Altar, red-pen Pact, graphite Monument, glossy lamination, the front-cover
+Student). The pencil is a key, not a weapon; the Altar's tension is health; The Cover is the top.
+
 ## Ambiguities to resolve while building
 - **Where the Altar lives in the dungeon:** simplest deterministic placement = a dedicated
   `RoomKind.Altar` room appended right after the boss room on floors 0 and 2 (so it loads on clearing

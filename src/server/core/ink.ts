@@ -13,8 +13,11 @@ import { createGame } from '../../shared/sim/state';
 import { update } from '../../shared/sim/update';
 import { decodeReplay, MAX_REPLAY_FRAMES } from '../../shared/sim/replay';
 import { runInkFromState } from '../../shared/sim/ink';
-import { Mode } from '../../shared/sim/types';
+import { Mode, Phase } from '../../shared/sim/types';
 import type { BankRunResult, ReplayPoolRoom } from '../../shared/ink';
+import { dateKey } from '../../shared/daily';
+import { markReachedCover } from './cover';
+import { setReachedCoverFlair } from './flair';
 
 const walletKey = (username: string): string => `ink:wallet:${username}`;
 const bankedKey = (username: string): string => `ink:banked:${username}`;
@@ -60,7 +63,15 @@ export const bankRun = async (
   const token = hashReplay(replay);
   const claimed = await redis.hSetNX(bankedKey(username), token, '1');
   if (claimed === 0) {
-    return { ok: true, earned: 0, balance: await getWallet(username), alreadyBanked: true };
+    // already banked this exact run — the badge (if any) was set on the first bank. Report it again so
+    // the client can reflect it without re-crediting ink.
+    return {
+      ok: true,
+      earned: 0,
+      balance: await getWallet(username),
+      alreadyBanked: true,
+      reachedCover: false,
+    };
   }
   // keep the banked-runs hash from growing forever; it only needs to outlive plausible re-submits
   await redis.expire(bankedKey(username), 60 * 60 * 24 * 3);
@@ -80,8 +91,19 @@ export const bankRun = async (
   // the ink is computed from the REPLAYED state's kill counts × style — never from the client.
   const earned = runInkFromState(game.state);
 
+  // ENDGAME: "reached The Cover" is read from the REPLAYED state (cleared = reached it AND won) — never
+  // the client. Daily only (Infinite has no leaderboard/badge); persisted as today's daily badge.
+  const reachedCover =
+    decoded.mode === Mode.Daily &&
+    game.state.reachedCover &&
+    game.state.phase === Phase.Won;
+  if (reachedCover) {
+    await markReachedCover(dateKey(), username);
+    await setReachedCoverFlair(username); // the Cover flair outranks the rank flair (see flair.ts)
+  }
+
   // bank it (atomic incr)
   const balance = await redis.incrBy(walletKey(username), earned);
 
-  return { ok: true, earned, balance, alreadyBanked: false };
+  return { ok: true, earned, balance, alreadyBanked: false, reachedCover };
 };

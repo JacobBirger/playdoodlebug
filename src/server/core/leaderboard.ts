@@ -10,6 +10,7 @@ import type {
   ScoreSubmission,
 } from '../../shared/daily';
 import { getProfiles } from './cosmetics';
+import { getReachedCover } from './cover';
 
 const boardKey = (date: string): string => `lb:${date}`;
 const detailKey = (date: string): string => `lbd:${date}`;
@@ -70,6 +71,7 @@ export const getLeaderboard = async (
       depth: d.depth,
       seconds: d.seconds,
       total: r.score,
+      reachedCover: false, // filled in below from the server-validated badge set
     };
   });
 
@@ -80,7 +82,7 @@ export const getLeaderboard = async (
       const rankFromTop = await redis.zRank(key, username);
       const rank = rankFromTop === undefined ? players : players - rankFromTop;
       const d = decodeDetail((await redis.hGet(detailKey(date), username)) ?? undefined);
-      me = { rank, username, depth: d.depth, seconds: d.seconds, total: score };
+      me = { rank, username, depth: d.depth, seconds: d.seconds, total: score, reachedCover: false };
     }
   }
 
@@ -88,6 +90,11 @@ export const getLeaderboard = async (
   const names = top.map((e) => e.username);
   if (me) names.push(me.username);
   const profiles = await getProfiles(names);
+
+  // ENDGAME: flag the players who reached The Cover today (server-validated badge — see core/cover.ts)
+  const cover = await getReachedCover(date, names);
+  for (const e of top) e.reachedCover = cover.has(e.username);
+  if (me) me.reachedCover = cover.has(me.username);
 
   return { date, top, me, players, profiles };
 };

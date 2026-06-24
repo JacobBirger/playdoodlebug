@@ -67,6 +67,44 @@ describe('run scoring', () => {
     expect(shareLine(computeScore(g.state, false))).toContain('7 rooms');
     expect(shareLine(computeScore(g.state, true))).toContain('cleared the notebook');
   });
+
+  it('clearing The Cover is the top score path — it beats any non-Cover run, even a max full clear', () => {
+    // a maxed-out NORMAL run: deepest possible, won, fastest, full style
+    const best = mk();
+    best.state.depth = 32; // MAX_DEPTH
+    best.state.tick = 1;
+    best.state.style = { pensUsed: 0b1111, ricochetKills: 999, terrainIgnited: 999, flashyKills: 999 };
+    best.state.reachedCover = false;
+    const bestTotal = computeScore(best.state, true).total;
+
+    // a modest run that CLEARED THE COVER (shallower, slower, no style)
+    const cover = mk();
+    cover.state.depth = 20;
+    cover.state.tick = 50_000;
+    cover.state.reachedCover = true;
+    const score = computeScore(cover.state, true);
+
+    expect(score.reachedCover).toBe(true);
+    expect(score.total).toBeGreaterThan(bestTotal); // provably the top of the mountain
+  });
+
+  it('reachedCover only counts when the run was WON (reaching but dying does not score the band)', () => {
+    const g = mk();
+    g.state.depth = 20;
+    g.state.reachedCover = true;
+    const died = computeScore(g.state, false); // entered the Cover but crumpled
+    const won = computeScore(g.state, true);
+    expect(died.reachedCover).toBe(false);
+    expect(won.reachedCover).toBe(true);
+    expect(won.total).toBeGreaterThan(died.total);
+  });
+
+  it('cleared-Cover share line celebrates the Student', () => {
+    const g = mk();
+    g.state.depth = 20;
+    g.state.reachedCover = true;
+    expect(shareLine(computeScore(g.state, true))).toContain('THE COVER');
+  });
 });
 
 describe('daily seed', () => {

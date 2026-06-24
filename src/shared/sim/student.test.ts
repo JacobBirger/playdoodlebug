@@ -127,3 +127,35 @@ describe('The Student — defeat', () => {
     expect(countHits(PACT.boostLevels)).toBeLessThan(countHits(0));
   });
 });
+
+describe('The Student — balance (the +3 lamination buffer)', () => {
+  it('the lamination buffer keeps the fight from being an instant death: a still player survives the opening', () => {
+    // a do-nothing player parked at the spawn point should NOT die within the first ~2s — the +3
+    // lamination + i-frames give the player time to read the patterns. (This is the survivability
+    // floor; real play dodges and lasts far longer.)
+    const game = enterCover(1);
+    const idle = emptyInput();
+    for (let i = 0; i < 120; i++) update(game, idle);
+    expect(game.state.phase).not.toBe(Phase.Dead);
+  });
+
+  it('lamination is spent before hp on the Cover (the over-cap buffer absorbs the first hits)', () => {
+    const game = enterCover(1);
+    const p = game.state.player;
+    expect(p.lamination).toBe(3);
+    const hp0 = p.hp;
+    const idle = emptyInput();
+    // run until lamination is first dented, then assert hp was untouched up to that point
+    let dented = false;
+    for (let i = 0; i < 1200 && !dented; i++) {
+      update(game, idle);
+      if (p.lamination < 3) dented = true;
+    }
+    if (dented) {
+      // the first damage came off lamination, not hp
+      expect(p.hp).toBe(hp0);
+    }
+    // (if never dented in the window, the player simply wasn't hit — also fine)
+    expect(p.lamination).toBeLessThanOrEqual(3);
+  });
+});

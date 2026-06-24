@@ -57,11 +57,18 @@ Each page is gated by a boss — and the first three pages **flip a coin** betwe
 - **The Box Fort** — *The Cootie-Catcher* (only the open facet is the weak point) **or** *The Dice Tower* (a stack of cubes that telegraphs a slam and sheds a tumbling cube-minion each time you knock off a tier)
 - **The Last Page** — **The Hand**, always. The kid holding the pen. The reveal.
 
+### The endgame — the Altar, the pencil, and The Cover
+There's a secret true ending hidden in the Daily. After **Boss 1** and **Boss 3**, a page-corner **Altar** opens with two things, side by side:
+- **The Red-Pen Pact** (the teacher's correction pen) — take one of three **large** stat boosts; it costs **a heart** (a red strikethrough; heals back like any wound, and it can never drop you below one). The pool includes the game's only damage-up, **Press Harder** — *bosses only* — and it's **guaranteed to show up at least once a run**.
+- **The Monument** (a pristine graphite "ideal tank") — **shoot it five times to wake it**, then beat it like a boss. It drops **half a pencil**. Two Altars → two halves → **the whole pencil**.
+
+The pencil is a **key, not a weapon**. After **Boss 4**, a tear to the **front cover** appears — and it only opens with the whole pencil (without it, it's visibly **taped shut**). Through it is **The Cover**: a pure **bullet-hell** against **The Student** — the kid, drawn huge — escalating through pencil, pen, compass and eraser, with ruler-beam sweeps between. On entry you're **laminated** with three glossy over-cap layers that pop before you ever crease. Clearing it is the **top score in the game** and pins a **"reached The Cover" ✸ badge** to your leaderboard row.
+
 ---
 
 ## Reddit-native features
 
-- **Daily Doodle** — one shared seed per day means everyone plays the *same* four pages. Compete on a daily leaderboard (depth · time · style), earn a military **rank flair** by how deep you reach, and see your standing the moment you crumple. (Infinite Notebook is a personal endless run — no leaderboard.)
+- **Daily Doodle** — one shared seed per day means everyone plays the *same* four pages. Compete on a daily leaderboard (depth · time · style), earn a military **rank flair** by how deep you reach, and see your standing the moment you crumple. Reach **The Cover** (the secret ending) and you top the board with a **✸ badge** — all **server-validated** by re-simulating your run, never taken on trust. (Infinite Notebook is a personal endless run — no leaderboard.)
 - **Community rooms** — draw your own room on an in-post graph-paper editor. **Pick which page it's for** (The Margins / Detention / The Box Fort / The Last Page) — the area gates which enemies you can place and where the room can appear. Paint terrain (cardboard, tape, smudge, glue, staples) and **any of the page's enemies** — the whole roster is placeable, from scribbles and spiral turrets to the page-specific creatures (crumples, inklings and sprouts on the early pages; staple guns, smudge wraiths and the glob mother later). **Test it**, then submit. The community upvotes in the **Gallery**; top-voted rooms enter everyone's dungeon on that page — **credited to you by username on the wall.**
 
 ---

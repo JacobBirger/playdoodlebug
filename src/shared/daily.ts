@@ -29,6 +29,8 @@ export type LeaderboardEntry = {
   depth: number;
   seconds: number;
   total: number;
+  /** ENDGAME: this player reached The Cover today (server-validated badge). Drives the leaderboard flair. */
+  reachedCover: boolean;
 };
 
 export type LeaderboardView = {

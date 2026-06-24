@@ -3,6 +3,8 @@
  * Ranks climb as you push deeper into the notebook; we only ever promote (never demote).
  */
 import { reddit, context } from '@devvit/web/server';
+import { dateKey } from '../../shared/daily';
+import { getReachedCover } from './cover';
 
 type Rank = { minDepth: number; text: string; bg: string };
 
@@ -20,6 +22,27 @@ export const rankForDepth = (depth: number): Rank | null =>
   RANKS.find((r) => depth >= r.minDepth) ?? null;
 
 /**
+ * ENDGAME — set the player's flair to mark they reached THE COVER (server-validated in bankRun, never
+ * client-claimed). This is the top achievement, so it takes precedence over the rank flair: a starred
+ * "✸ Reached The Cover" badge. Best-effort, like the rank flair.
+ */
+export const setReachedCoverFlair = async (username: string): Promise<void> => {
+  const subredditName = context.subredditName;
+  if (!subredditName) return;
+  try {
+    await reddit.setUserFlair({
+      subredditName,
+      username,
+      text: '✸ Reached The Cover',
+      backgroundColor: '#d2503e', // margin red — the Cover/Student colour
+      textColor: 'light',
+    });
+  } catch (err) {
+    console.error(`cover flair update failed for ${username}: ${err}`);
+  }
+};
+
+/**
  * Set the player's rank flair for the depth they reached, best-effort. Stores the best depth so we
  * never demote, and skips the Reddit call when the rank wouldn't change.
  */
@@ -28,6 +51,14 @@ export const updateFlairForDepth = async (username: string, depth: number): Prom
   if (!subredditName) return;
   const rank = rankForDepth(depth);
   if (!rank) return;
+  // ENDGAME: the Cover badge outranks any depth flair — if the player reached The Cover today (the
+  // server-validated badge), don't overwrite it with a rank. (bankRun sets the Cover flair.)
+  try {
+    const cover = await getReachedCover(dateKey(), [username]);
+    if (cover.has(username)) return;
+  } catch {
+    /* badge read failed — fall through and set the rank flair as normal */
+  }
   try {
     await reddit.setUserFlair({
       subredditName,
