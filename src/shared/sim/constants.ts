@@ -364,6 +364,9 @@ export const STAT_STEP: Record<StatId, number> = {
   [Stat.Bounce]: 1, // +1 ricochet per level (PENCIL)
   [Stat.ClipSize]: 2, // +2 rounds in the magazine per level (PENCIL)
   [Stat.Reload]: 0.18, // reload time *= (1 - step*level), clamped
+  // PRESS HARDER has no passive STAT_STEP curve — its effect is the boss-damage multiplier
+  // (see PRESS_HARDER / bossHitDamage), applied in the boss-damage path, not here.
+  [Stat.PressHarder]: 0,
 };
 
 /**
@@ -380,6 +383,33 @@ export const ERASER_RELOAD = 60; // ~1s at 60Hz
 /** Pens that fire from a magazine (clip + forced reload). */
 export const MAGAZINE_PENS: ReadonlySet<PenId> = new Set([PenId.Pencil, PenId.Eraser]);
 export const usesMagazine = (gun: PenId): boolean => MAGAZINE_PENS.has(gun);
+
+/**
+ * ENDGAME — THE RED-PEN PACT (the teacher's correction pen). The Altar offers a choice of 3 stat
+ * boosts; the player takes ONE, paying a heart. Each boost is LARGE — build-defining, not a +1 — so
+ * it grants several stat levels of an EXISTING stat (riding the tested STAT_STEP math). +3 MoveSpeed
+ * ≈ +45% of base; +3 FireRate ≈ −48% cooldown — in the "~+50–100% of a base stat" target.
+ */
+export const PACT = {
+  /** how many stat levels one accepted Pact boost grants */
+  boostLevels: 3,
+  /** hearts of damage paid to accept a Pact (a red strikethrough; recoverable like normal damage) */
+  heartCost: 1,
+} as const;
+
+/**
+ * PRESS HARDER (Stat.PressHarder): the only damage-up in the game, BOSS-ONLY (trash is one-hit).
+ * Each level multiplies the damage a player hit deals to a boss/Monument. Multiplicative so stacking
+ * it (the run could theoretically take it at both Altars) escalates cleanly.
+ */
+export const PRESS_HARDER = {
+  /** per-level boss-damage multiplier: damage ×= (1 + perLevel × level) */
+  perLevel: 0.6,
+} as const;
+
+/** Boss damage a single player hit deals, given the player's Press Harder level (≥1, integer). */
+export const bossHitDamage = (pressHarderLvl: number): number =>
+  Math.max(1, Math.round(1 + PRESS_HARDER.perLevel * pressHarderLvl));
 
 /** Derived player movement speed given MoveSpeed stat level. */
 export const playerSpeed = (lvl: number): number => PLAYER.speed + STAT_STEP[Stat.MoveSpeed] * lvl;

@@ -16,11 +16,13 @@ import {
   type GameState,
   type ModeId,
   type Offer,
+  type PactOffer,
 } from './types';
 import {
   PLAYER,
   FLOOR_INTRO_FRAMES,
   PENCIL_CLIP_BASE,
+  PACT,
   SCORCH,
   clipSize,
   usesMagazine,
@@ -57,7 +59,7 @@ const freshPlayer = (cell: number, cols: number, rows: number) => ({
   fireCd: 0,
   ammo: PENCIL_CLIP_BASE, // PENCIL starts with a full clip
   reload: 0,
-  stats: [0, 0, 0, 0, 0, 0, 0],
+  stats: [0, 0, 0, 0, 0, 0, 0, 0], // one slot per Stat id (incl. PressHarder at 7)
   glue: 0,
   fuel: SCORCH.fuelMax, // SCORCH starts with a full tank
   fuelLock: false,
@@ -91,6 +93,35 @@ const resolveOffers = (planned: Offer[], owned: PenId[], rng: Rng): Offer[] => {
   });
 };
 
+/** Is this floor the LAST Altar of a Daily run? (Altars are on floors 0 & 2; floor 2 is the last.) */
+const isLastAltarFloor = (floor: number): boolean => floor === 2;
+
+/**
+ * Resolve an Altar's Red-Pen Pact offers, enforcing the Press-Harder guarantee deterministically:
+ * Press Harder must be OFFERED at least once across a run's two Altars. If this is the last Altar and
+ * it still hasn't been offered (`pressHarderOffered` false) and isn't already in this pool, force it
+ * in — replacing the LAST non-Press-Harder slot (stable, deterministic). The roll itself came from
+ * the seed (gen.ts), so two clients on the same seed + same prior picks resolve identically.
+ */
+export const resolvePactOffers = (
+  planned: PactOffer[],
+  pressHarderOffered: boolean,
+  floor: number
+): PactOffer[] => {
+  const offers = planned.map((o) => ({ ...o }));
+  const hasPressHarder = offers.some((o) => o.stat === Stat.PressHarder);
+  if (!hasPressHarder && !pressHarderOffered && isLastAltarFloor(floor)) {
+    // force it into the last replaceable slot
+    for (let i = offers.length - 1; i >= 0; i--) {
+      if (offers[i]!.stat !== Stat.PressHarder) {
+        offers[i] = { stat: Stat.PressHarder, levels: PACT.boostLevels };
+        break;
+      }
+    }
+  }
+  return offers;
+};
+
 /**
  * Load the room at the current (floor, roomIndex) cursor into the state: build its grid from the
  * room's sub-seed, set surface/kind, and spawn foes (enemy & boss rooms) or present offers
@@ -116,6 +147,7 @@ export const loadCurrentRoom = (game: Game): void => {
   s.healthDrops = []; // boss health pickups don't carry into the next room
   s.laser = null;
   s.offers = [];
+  s.pactOffers = [];
   s.pendingPen = null;
   s.boss = null;
   s.roomAuthor = null;
@@ -136,6 +168,17 @@ export const loadCurrentRoom = (game: Game): void => {
     s.offers = resolveOffers(plan.offers ?? [], s.player.pens, game.rng);
     s.foes = [];
     s.phase = Phase.Barracks;
+  } else if (plan.kind === RoomKind.Altar) {
+    // ENDGAME: the Altar (after Boss 1 & 3). Phase 1 = the Red-Pen Pact only (the Monument lands in
+    // Phase 2). Resolve the Pact offers (enforcing the Press-Harder guarantee) and mark whether
+    // Press Harder was offered here so the second Altar can honour the ≥1/run promise.
+    // The Altar is a real room the player stands in: it has NO foes, so it's "clear" on entry and the
+    // tear opens immediately. The Pact is an overlay (pick 1/2/3 to take one, costing a heart);
+    // taking one is OPTIONAL — the player leaves by walking into the tear. So we stay in Playing.
+    s.pactOffers = resolvePactOffers(plan.pactOffers ?? [], s.pressHarderOffered, s.floor);
+    if (s.pactOffers.some((o) => o.stat === Stat.PressHarder)) s.pressHarderOffered = true;
+    s.foes = [];
+    s.phase = Phase.Playing;
   } else if (plan.kind === RoomKind.Boss) {
     // INFINITE bosses are drawn from any area; Daily bosses key off the current floor.
     spawnBoss(s, plan.bossFloor ?? s.floor, game.rng, plan.difficulty ?? 0);
@@ -227,6 +270,10 @@ export const createGame = (
     exit: null,
     authoredTear: null,
     offers: [],
+    pactOffers: [],
+    pactsTaken: 0,
+    pressHarderOffered: false,
+    pencilPieces: 0,
     pendingPen: null,
     laser: null,
     depth: 0,
@@ -298,6 +345,28 @@ export const takeOffer = (game: Game, offer: Offer): void => {
   advanceRoom(game);
 };
 
+/** ENDGAME — can the player currently accept a Red-Pen Pact? The Pact can NEVER take the player
+ *  below 1 heart, so it's unavailable at 1 hp (the offer is greyed/declined). */
+export const canTakePact = (game: Game): boolean => game.state.player.hp > PACT.heartCost;
+
+/**
+ * ENDGAME — accept a Red-Pen Pact boost (index into `pactOffers`). Applies the (large) stat boost
+ * and pays the heart cost (a red strikethrough; recoverable like normal damage). Hard rule: never
+ * drops below 1 heart — a no-op if the player can't afford it. The Pact is optional, so taking one
+ * does NOT auto-advance: the player may stack nothing/everything and then leave via the tear.
+ */
+export const takePact = (game: Game, index: number): void => {
+  const s = game.state;
+  const p = s.player;
+  const offer = s.pactOffers[index];
+  if (!offer || !canTakePact(game)) return;
+  p.stats[offer.stat] = (p.stats[offer.stat] ?? 0) + offer.levels;
+  p.hp -= PACT.heartCost; // the red strikethrough (gated >1 above, so never below 1)
+  s.pactsTaken++;
+  // one Pact per Altar visit: consume the offers so it can't be taken twice
+  s.pactOffers = [];
+};
+
 /**
  * Resolve a pending 4th-pen choice: replace the held pen at `slot` (0-based) with the pending pen,
  * keeping it active if you dropped the active one, then leave the Barracks.
@@ -332,6 +401,11 @@ export const restart = (game: Game): void => {
   s.inkCollected = 0;
   s.killsByFloor = [];
   s.bossKillsByFloor = [];
+  // ENDGAME run-scoped state resets with the run (Pact picks, the guarantee, pencil pieces)
+  s.pactOffers = [];
+  s.pactsTaken = 0;
+  s.pressHarderOffered = false;
+  s.pencilPieces = 0;
   // INFINITE: drop the appended sections and regenerate section 0, so a restart is a clean run.
   if (s.mode === Mode.Infinite) {
     s.dungeon = { seed: s.seed, floors: [buildInfiniteSection((s.seed ^ 0x9e3779b1) >>> 0, 0)] };

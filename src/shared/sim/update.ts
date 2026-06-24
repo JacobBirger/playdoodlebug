@@ -5,7 +5,7 @@
  * (Dead / Won) phases.
  */
 import type { Game } from './state';
-import { advanceRoom, dropPendingPen, restart, takeOffer } from './state';
+import { advanceRoom, dropPendingPen, restart, takeOffer, takePact } from './state';
 import {
   BossKind,
   Cell,
@@ -36,6 +36,7 @@ import {
   GLOB_MOTHER,
   HEALTH_DROP,
   BOSS_INK_VALUE,
+  bossHitDamage,
   foeValue,
   playerSpeed,
   firedCooldown,
@@ -466,12 +467,15 @@ const updatePlayerBullets = (s: GameState, rng: Rng): void => {
  */
 const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void => {
   const boss = s.boss!;
+  // PRESS HARDER (the Red-Pen Pact's exclusive damage-up): a player hit deals this much to a boss.
+  // Boss-only by design (trash is one-hit). Default 1 when the stat is unowned.
+  const dmg = bossHitDamage(s.player.stats[Stat.PressHarder] ?? 0);
   // Crayon Worm: ANY crayon link is a weak point — a hit anywhere on the body chips its shared hp.
   if (boss.kind === BossKind.CrayonWorm) {
     for (const w of boss.worms) {
       for (const seg of w.segs) {
         if ((b.x - seg.x) ** 2 + (b.y - seg.y) ** 2 < (WORM.segR + BULLET.radius) ** 2) {
-          damageWorm(boss, w, rng);
+          damageWorm(boss, w, rng, dmg);
           for (let i = 0; i < 8; i++) puff(s, rng, seg.x, seg.y, seg.col);
           b.life = 0;
           return;
@@ -485,7 +489,7 @@ const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void 
     for (const t of boss.turrets) {
       if (t.dead) continue;
       if ((b.x - t.x) ** 2 + (b.y - t.y) ** 2 < (s.cell * 0.7) ** 2) {
-        t.hp--;
+        t.hp -= dmg;
         boss.hitFlash = 4;
         for (let i = 0; i < 6; i++) puff(s, rng, t.x, t.y, 'board');
         if (t.hp <= 0) {
@@ -503,7 +507,7 @@ const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void 
     for (const t of boss.turrets) {
       if (t.dead) continue;
       if ((b.x - t.x) ** 2 + (b.y - t.y) ** 2 < (s.cell * 0.6) ** 2) {
-        t.hp--;
+        t.hp -= dmg;
         boss.hitFlash = 4;
         for (let i = 0; i < 6; i++) puff(s, rng, t.x, t.y, 'graphite');
         if (t.hp <= 0) {
@@ -523,7 +527,7 @@ const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void 
       const fx = boss.x + Math.cos(open.ang + boss.phase) * (boss.r + 6);
       const fy = boss.y + Math.sin(open.ang + boss.phase) * (boss.r + 6);
       if ((b.x - fx) ** 2 + (b.y - fy) ** 2 < (s.cell * 0.7) ** 2) {
-        damageBoss(boss, 1);
+        damageBoss(boss, dmg);
         for (let i = 0; i < 8; i++) puff(s, rng, fx, fy, 'foe');
         b.life = 0;
       }
@@ -533,7 +537,7 @@ const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void 
   }
   // Blot / Hand / exposed Fortress core: hit the body
   if (bossVulnerable(boss) && (b.x - boss.x) ** 2 + (b.y - boss.y) ** 2 < (boss.r + BULLET.radius) ** 2) {
-    damageBoss(boss, 1);
+    damageBoss(boss, dmg);
     for (let i = 0; i < 8; i++) puff(s, rng, b.x, b.y, 'ink');
     b.life = 0;
   }
@@ -571,9 +575,10 @@ const updateFlames = (s: GameState, rng: Rng): void => {
       flameOnBoss = true;
     }
   }
-  // one flame tick of boss damage per cooldown window, regardless of how many flames overlap
+  // one flame tick of boss damage per cooldown window, regardless of how many flames overlap.
+  // PRESS HARDER scales SCORCH's per-tick boss damage too (boss-only damage-up).
   if (flameOnBoss && s.boss && s.boss.flameCd === 0) {
-    damageBoss(s.boss, 1);
+    damageBoss(s.boss, bossHitDamage(s.player.stats[Stat.PressHarder] ?? 0));
     s.boss.flameCd = SCORCH.bossDamageEvery;
   }
   s.flames = s.flames.filter((f) => f.life > 0);
@@ -798,7 +803,8 @@ export const refitRoom = (game: Game): void => {
   const plan = s.dungeon.floors[s.floor]!.rooms[s.roomIndex]!;
   game.rng = makeRng(plan.seed >>> 0);
   buildRoom(s, game.rng, s.surface);
-  if (s.roomKind !== RoomKind.Barracks) {
+  // Barracks and the Altar have no foes; everything else re-rolls its enemy set for the new dims.
+  if (s.roomKind !== RoomKind.Barracks && s.roomKind !== RoomKind.Altar) {
     spawnFoes(s, game.rng, s.floor, floorBudget(s.floor, game.rng));
   }
 };
@@ -856,6 +862,18 @@ export const update = (game: Game, input: Input): void => {
       p.reload = reloadFrames(p.gun, p.stats[Stat.Reload] ?? 0);
       p.ammo = 0; // empty the partial clip; the reload refills it whole
     }
+  }
+
+  // ENDGAME — Red-Pen Pact pick. The Altar is a Playing-phase room with an offer overlay: pressing
+  // 1/2/3 takes that boost (once), costing a heart. Optional — the player leaves via the tear. The
+  // pick is edge-triggered (consumed once by the input layer), so this fires on exactly one tick.
+  if (
+    s.roomKind === RoomKind.Altar &&
+    s.player.hp > 0 &&
+    input.pick >= 1 &&
+    input.pick <= s.pactOffers.length
+  ) {
+    takePact(game, input.pick - 1);
   }
 
   updatePlayer(s, game.rng, input);

@@ -54,7 +54,7 @@ describe('bosses', () => {
   });
 
   it('the Fortress core is invulnerable until all turrets are destroyed', () => {
-    const game = enterBoss(2, 1);
+    const game = enterBoss(seedForFloor(BossKind.Fortress, 1), 1);
     const boss = game.state.boss!;
     expect(boss.turrets.length).toBe(4);
     expect(bossVulnerable(boss)).toBe(false);
@@ -131,16 +131,34 @@ describe('bosses', () => {
     expect(s.healthDrops.length).toBe(0); // still consumed
   });
 
-  it('killing the boss + reaching the tear advances the floor', () => {
+  it('killing the boss + reaching the tear advances to the next room', () => {
+    // ENDGAME: floor 0's boss is followed by the Altar, so clearing it advances within the floor to
+    // the Altar (not straight to floor 1). On a floor WITHOUT an Altar the boss is still last.
     const game = enterBoss(3, 0);
     const idle = emptyInput();
+    const bossIndex = game.state.roomIndex;
     game.state.boss!.dead = true;
     update(game, idle);
     expect(game.state.exit).not.toBeNull();
     game.state.player.x = game.state.exit!.x;
     game.state.player.y = game.state.exit!.y;
     update(game, idle);
-    expect(game.state.floor).toBe(1); // advanced off floor 0 (boss was last room)
+    expect(game.state.floor).toBe(0); // still on floor 0…
+    expect(game.state.roomIndex).toBe(bossIndex + 1); // …now in the Altar that follows the boss
+    expect(game.state.roomKind).toBe(RoomKind.Altar);
+  });
+
+  it('clearing the last boss page (floor 1, no Altar) advances the floor', () => {
+    const game = enterBoss(seedForFloor(BossKind.Fortress, 1), 1);
+    const idle = emptyInput();
+    game.state.boss!.turrets.forEach((t) => (t.dead = true));
+    game.state.boss!.dead = true;
+    update(game, idle);
+    expect(game.state.exit).not.toBeNull();
+    game.state.player.x = game.state.exit!.x;
+    game.state.player.y = game.state.exit!.y;
+    update(game, idle);
+    expect(game.state.floor).toBe(2); // floor 1 has no Altar — the boss is its last room
   });
 
   it('an ERASER shot only damages the boss ONCE despite its pierce', () => {

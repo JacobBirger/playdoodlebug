@@ -51,8 +51,17 @@ export const Stat = {
   Bounce: 4, // protractor physics — the signature stat
   ClipSize: 5, // +1 lead in the magazine (PENCIL)
   Reload: 6, // faster reload (sharpener)
+  // PRESS HARDER (the red correction pen): the ONLY damage-up in the game, boss-only. Trash is
+  // one-hit so this is scoped to bosses by design. Altar-exclusive — see STAT_IDS below.
+  PressHarder: 7,
 } as const;
 export type StatId = (typeof Stat)[keyof typeof Stat];
+/**
+ * The stats eligible for a normal Barracks/Item roll. PRESS HARDER is DELIBERATELY excluded — it's
+ * offered ONLY by the Altar's Red-Pen Pact (and guaranteed at least once per run), never by the
+ * regular offer pool. Anything that rolls a "random stat" iterates THIS list, so adding it to the
+ * Stat map (for the player.stats slot) without adding it here keeps it Altar-exclusive automatically.
+ */
 export const STAT_IDS: readonly StatId[] = [
   Stat.MoveSpeed,
   Stat.FireRate,
@@ -62,6 +71,8 @@ export const STAT_IDS: readonly StatId[] = [
   Stat.ClipSize,
   Stat.Reload,
 ];
+/** Stats offerable by the Altar's Red-Pen Pact: the normal pool PLUS the exclusive Press Harder. */
+export const PACT_STAT_IDS: readonly StatId[] = [...STAT_IDS, Stat.PressHarder];
 
 export type Vec = { x: number; y: number };
 
@@ -297,6 +308,7 @@ export const RoomKind = {
   Barracks: 1, // pick-one-of-three sticky notes
   Boss: 2, // floor gate (placeholder bosses in Phase 2, real in Phase 3)
   Item: 3, // INFINITE NOTEBOOK reward room: heal / new gun / stat-up (after each boss)
+  Altar: 4, // ENDGAME: a page-corner after bosses 1 & 3 — the Red-Pen Pact + the Monument
 } as const;
 export type RoomKindId = (typeof RoomKind)[keyof typeof RoomKind];
 
@@ -313,12 +325,22 @@ export type Offer =
   | { type: 'stat'; stat: StatId }
   | { type: 'heal' }; // INFINITE: restore 1 hp (capped at the max), an Item-room option
 
+/**
+ * One Red-Pen Pact boost (ENDGAME). Always a stat-up (from PACT_STAT_IDS, which includes the
+ * Altar-exclusive Press Harder). `levels` is how many stat levels it grants — a Pact boost is large
+ * (build-defining), unlike a +1 Barracks stat. Picking one costs a heart (handled at apply time).
+ */
+export type PactOffer = { stat: StatId; levels: number };
+
 export type RoomPlan = {
   kind: RoomKindId;
   /** sub-seed used to build this room's grid + spawns deterministically */
   seed: number;
   /** Barracks/Item only: the three offers, choose one */
   offers?: Offer[];
+  /** Altar only: the three Red-Pen Pact boosts, choose one (deterministic from the seed). The
+   *  Press-Harder guarantee may inject it at load time, so the final pool is resolved in state.ts. */
+  pactOffers?: PactOffer[];
   /** INFINITE: per-room surface override (stages/bosses drawn from any area). Daily uses the floor's. */
   surface?: number;
   /** INFINITE: 0-based section index — drives escalating foe counts (more enemies the deeper you go). */
@@ -436,6 +458,16 @@ export type GameState = {
   authoredTear: { x: number; y: number } | null;
   /** the Barracks offers currently presented (when roomKind === Barracks) */
   offers: Offer[];
+  /** ENDGAME: the Red-Pen Pact boosts currently presented (when phase === Altar), choose one. */
+  pactOffers: PactOffer[];
+  /** ENDGAME: how many Altars' Pacts the player has accepted this run (0..2). Run-scoped. */
+  pactsTaken: number;
+  /** ENDGAME: has Press Harder been OFFERED at any Altar yet this run? Drives the ≥1/run guarantee:
+   *  if it wasn't offered at Altar 1, the second Altar forces it into its pool. Run-scoped. */
+  pressHarderOffered: boolean;
+  /** ENDGAME: snapped-pencil halves assembled (0..2). At 2 the player "holds the pencil" — a pure
+   *  key that unlocks The Cover. Grants NO combat power. Run-scoped (never persisted). */
+  pencilPieces: number;
   /** when a 4th pen is being taken while already holding 3, the incoming pen awaiting a "drop which?"
    * pick; the Barracks then shows the held pens and the next pick chooses the slot to replace. */
   pendingPen: PenId | null;

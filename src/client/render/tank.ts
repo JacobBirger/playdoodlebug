@@ -73,6 +73,17 @@ const drawStatDoodles = (ctx: CanvasRenderingContext2D, b: Boil, stats: number[]
     wline(ctx, b, -13, 6, -16, 9, 1);
     wline(ctx, b, -16, 9, -13, 9, 1);
   }
+  // PRESS HARDER (the Red-Pen Pact's damage-up) — a heavy red correction scribble pressed across the
+  // hull; it gets bolder/darker the more levels you've stacked, the "pressed harder" tell.
+  const press = stats[Stat.PressHarder] ?? 0;
+  if (press > 0) {
+    ctx.strokeStyle = PALETTE.margin;
+    ctx.lineWidth = 2 + Math.min(press, 4) * 0.7; // a thicker, harder press with more levels
+    ctx.lineCap = 'round';
+    wline(ctx, b, -11, -6, 11, 6, 2.6);
+    wline(ctx, b, -11, 6, 11, -6, 2.6); // a bold red cross — pressed hard into the page
+    ctx.lineCap = 'butt';
+  }
 };
 
 /**
@@ -93,7 +104,9 @@ export const drawTank = (
   loadout: Loadout | undefined,
   crumple: number,
   stats: number[],
-  emblemData?: string | null
+  emblemData?: string | null,
+  /** ENDGAME: Red-Pen Pacts accepted this run — drawn as bold red strikethroughs (the heart cost). */
+  pactsTaken = 0
 ): void => {
   const ink = inkColor(loadout); // hull/turret line colour from the equipped Ink
 
@@ -119,6 +132,19 @@ export const drawTank = (
     wline(ctx, b, -12 + i * 3, -9 + i * 2, 12 - i * 2, 9 - i, 2.4);
   }
   ctx.globalAlpha = 1;
+  // ENDGAME — the Red-Pen Pact's cost: a bold red strikethrough across the hull, one per accepted
+  // Pact (the teacher's correction line). Distinct from grey crumple — it marks the bargain, not a hit.
+  if (pactsTaken > 0) {
+    ctx.save();
+    ctx.strokeStyle = PALETTE.margin;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < pactsTaken; i++) {
+      const yy = -5 + i * 9;
+      wline(ctx, b, -13, yy, 13, yy + 2, 2.8);
+    }
+    ctx.restore();
+  }
   // 4) hull OUTLINE in the ink colour, over the filled+decaled body
   ctx.lineWidth = 2.4;
   ctx.strokeStyle = ink;

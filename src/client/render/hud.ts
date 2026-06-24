@@ -5,7 +5,15 @@
  */
 import { PALETTE } from '../../shared/palette';
 import { PENS, PLAYER } from '../../shared/sim/constants';
-import { PenId, Stat, RoomKind, Mode, type GameState, type Offer } from '../../shared/sim/types';
+import {
+  PenId,
+  Stat,
+  RoomKind,
+  Mode,
+  type GameState,
+  type Offer,
+  type PactOffer,
+} from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wline, wrect } from './doodle';
 
@@ -24,6 +32,7 @@ const STAT_LABEL: Record<number, string> = {
   [Stat.Bounce]: 'bounce',
   [Stat.ClipSize]: 'clip',
   [Stat.Reload]: 'reload',
+  [Stat.PressHarder]: 'PRESS HARDER',
 };
 
 const penColor = (key: string): string =>
@@ -329,6 +338,77 @@ export const drawBarracks = (
     s.offers.map((o) => ({ tag: tagFor(o), label: offerLabel(o) }))
   );
   ctx.textAlign = 'left';
+};
+
+const pactLabel = (o: PactOffer): string => {
+  const name = STAT_LABEL[o.stat] ?? 'stat';
+  return o.stat === Stat.PressHarder ? name : `+${o.levels} ${name}`;
+};
+
+/**
+ * ENDGAME — the Red-Pen Pact overlay (drawn while standing in an Altar room, Playing phase). Three
+ * red-pen scrawls; pressing 1/2/3 takes one, paying a heart (a red strikethrough). At 1 heart the
+ * Pact is unavailable (can never drop below 1) — shown greyed. The player leaves via the tear, so the
+ * overlay is a compact banner that doesn't block the view of the room.
+ */
+export const drawAltar = (
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  s: GameState
+): void => {
+  const affordable = s.player.hp > 1; // the Pact can never take you below 1 heart
+  const taken = s.pactsTaken > 0 || s.pactOffers.length === 0;
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  // a red-pen header in the margin colour (the teacher's correction pen)
+  ctx.fillStyle = PALETTE.margin;
+  ctx.font = '24px "Gloria Hallelujah"';
+  ctx.fillText('THE RED-PEN PACT', w / 2, 34);
+  ctx.font = '13px "Patrick Hand"';
+  ctx.fillStyle = PALETTE.graphite;
+  if (taken) {
+    ctx.fillText('the pen is spent — find the tear to move on', w / 2, 56);
+  } else if (!affordable) {
+    ctx.fillText('one heart is all you have left — the pen wants more than you can give', w / 2, 56);
+  } else {
+    ctx.fillText('press 1, 2 or 3 to take one — it costs a heart. or walk to the tear.', w / 2, 56);
+  }
+
+  if (!taken) {
+    const cardW = 168;
+    const gap = 26;
+    const total = s.pactOffers.length * cardW + (s.pactOffers.length - 1) * gap;
+    let x = (w - total) / 2;
+    const y = 72;
+    s.pactOffers.forEach((o, i) => {
+      const isPress = o.stat === Stat.PressHarder;
+      ctx.save();
+      ctx.translate(x + cardW / 2, y + 44);
+      ctx.rotate((i - 1) * 0.03);
+      ctx.globalAlpha = affordable ? 1 : 0.4;
+      // a torn red-pen note: cream paper, red-pen border + number
+      ctx.fillStyle = PALETTE.paper;
+      ctx.fillRect(-cardW / 2, -44, cardW, 88);
+      ctx.strokeStyle = PALETTE.margin;
+      ctx.lineWidth = isPress ? 3 : 1.8; // Press Harder reads bolder — the prize of the pool
+      ctx.strokeRect(-cardW / 2, -44, cardW, 88);
+      ctx.fillStyle = PALETTE.margin;
+      ctx.font = '28px "Gloria Hallelujah"';
+      ctx.fillText(`${i + 1}`, 0, -16);
+      ctx.font = isPress ? '17px "Gloria Hallelujah"' : '16px "Patrick Hand"';
+      ctx.fillStyle = isPress ? PALETTE.margin : PALETTE.ink;
+      ctx.fillText(pactLabel(o), 0, 14);
+      ctx.font = '11px "Patrick Hand"';
+      ctx.fillStyle = PALETTE.graphite;
+      ctx.fillText(isPress ? 'damage-up vs. bosses' : '−1 heart', 0, 32);
+      ctx.restore();
+      x += cardW + gap;
+    });
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  ctx.restore();
 };
 
 export const drawGameOver = (

@@ -490,8 +490,8 @@ const stepCrayonWorm = (s: GameState, boss: Boss, rng: Rng): void => {
  * 0 hp a body that is still long enough SPLITS into two shorter, softer — and FASTER — worms (Larry
  * Jr.); a too-short body simply dies. Deterministic via the passed rng.
  */
-export const damageWorm = (boss: Boss, w: WormBody, rng: Rng): void => {
-  w.hp -= 1;
+export const damageWorm = (boss: Boss, w: WormBody, rng: Rng, amount = 1): void => {
+  w.hp -= amount;
   boss.hitFlash = 9;
   if (w.hp > 0) return;
 

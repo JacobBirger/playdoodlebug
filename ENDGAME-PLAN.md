@@ -198,6 +198,41 @@ Phase 0 output: the real integration map for DOODLEBUG's endgame, grounded in th
    a Pact boost = **+3 levels** of the chosen stat (≈ +45% MoveSpeed / −48% FireRate cd), tuned in
    Phase 5. Confirm ~+50–100% target against that, and confirm Press-Harder's damage multiplier value.
 
+## Phase 1 — DONE (the Altar + Red-Pen Pact)
+
+Owner confirmed all 4 items (yes/yes/yes/yes): Monument counts as a boss for Press Harder; the
+`damageBoss`/`Stat.PressHarder` hook is approved; only the Cover lamination exceeds the cap; Pact =
++3 levels and Press Harder is a boss-damage multiplier.
+
+Implemented:
+- **Types** (`types.ts`): `RoomKind.Altar` (4), `Stat.PressHarder` (7, kept OUT of `STAT_IDS`; new
+  `PACT_STAT_IDS = STAT_IDS + PressHarder`), `PactOffer { stat, levels }`, `RoomPlan.pactOffers`, and
+  run-scoped `GameState` fields `pactOffers / pactsTaken / pressHarderOffered / pencilPieces`.
+- **Constants** (`constants.ts`): `PACT { boostLevels:3, heartCost:1 }`, `PRESS_HARDER { perLevel:0.6 }`,
+  `bossHitDamage(lvl)`; `STAT_STEP[PressHarder]=0` (no passive curve — its effect is the boss-damage
+  multiplier). `freshPlayer.stats` widened to 8 slots.
+- **Gen** (`gen.ts`): the Altar is appended AFTER the boss on floors 0 & 2 (the boss still gates the
+  page; the Altar is the floor's last room). `rollPactOffers` rolls 3 distinct stats from
+  `PACT_STAT_IDS`, deterministic from the floor rng.
+- **State** (`state.ts`): `loadCurrentRoom` Altar branch (no foes ⇒ clear-on-entry ⇒ tear opens; the
+  Pact is a Playing-phase overlay, optional). `resolvePactOffers` (exported for tests) enforces the
+  Press-Harder guarantee — forces it into the LAST Altar if it wasn't offered at the first
+  (`pressHarderOffered` threads the state). `takePact` (stat grant + `hp -= heartCost`, gated
+  `hp > 1`, one per visit), `canTakePact`. New fields reset in `restart`.
+- **Update** (`update.ts`): Altar `pick` handler (Playing phase, `roomKind===Altar`). Press Harder
+  threaded into EVERY boss-damage site — `hitBoss` core/facet (`damageBoss(boss,dmg)`), turret/eye
+  chips (`t.hp -= dmg`), worm (`damageWorm(…,dmg)`), and SCORCH flame tick. `refitRoom` skips Altar.
+- **Render**: `drawAltar` overlay (3 red-pen notes, Press Harder bolder; greyed at 1 hp; wired in
+  `scene.ts`). Tank gets a bold red Press-Harder cross in the functional stat layer + a red
+  strikethrough per accepted Pact (`pactsTaken` threaded into `drawTank`, defaulted for old callers).
+- **Tests**: `pact.test.ts` (determinism, the ≥1/run guarantee over 400 seeds, the only-when-needed
+  rule, heart cost + 1-heart floor, boss-damage scaling). `gen.test.ts` + `boss.test.ts` updated for
+  the Altar's placement. Full gate green: type-check, eslint, **190** tests, build.
+
+Phase-1 scope note: the Monument is NOT here yet (Phase 2). In Phase 1 the Altar is "clear" on entry,
+so the tear opens immediately and the Pact is purely optional. `pencilPieces` is wired into state but
+not yet awarded. Placement decision (Altar = dedicated room after the boss on floors 0 & 2) is locked.
+
 ## Ambiguities to resolve while building
 - **Where the Altar lives in the dungeon:** simplest deterministic placement = a dedicated
   `RoomKind.Altar` room appended right after the boss room on floors 0 and 2 (so it loads on clearing

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { generateDungeon, ENEMY_ROOMS_PER_FLOOR, FLOOR_COUNT } from './gen';
 import { RoomKind } from './types';
 
+/** Floors that carry an Altar after their boss (ENDGAME): after Boss 1 (floor 0) & Boss 3 (floor 2). */
+const ALTAR_FLOORS = new Set([0, 2]);
+
 describe('dungeon generation', () => {
   it('same seed => byte-identical dungeon (the Daily Doodle promise)', () => {
     const a = generateDungeon(0xabcdef);
@@ -15,16 +18,18 @@ describe('dungeon generation', () => {
     expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
   });
 
-  it('has 4 floors with the exact 5/7/9/11 enemy-room ramp + 1 Barracks + 1 Boss each', () => {
+  it('has 4 floors with the exact 5/7/9/11 enemy-room ramp + 1 Barracks + 1 Boss each (+ Altar on 0 & 2)', () => {
     const d = generateDungeon(7);
     expect(d.floors.length).toBe(FLOOR_COUNT);
     d.floors.forEach((floor, i) => {
       const enemy = floor.rooms.filter((r) => r.kind === RoomKind.Enemy).length;
       const barracks = floor.rooms.filter((r) => r.kind === RoomKind.Barracks).length;
       const boss = floor.rooms.filter((r) => r.kind === RoomKind.Boss).length;
+      const altar = floor.rooms.filter((r) => r.kind === RoomKind.Altar).length;
       expect(enemy).toBe(ENEMY_ROOMS_PER_FLOOR[i]);
       expect(barracks).toBe(1);
       expect(boss).toBe(1);
+      expect(altar).toBe(ALTAR_FLOORS.has(i) ? 1 : 0);
       expect(floor.surface).toBe(i);
     });
   });
@@ -38,10 +43,29 @@ describe('dungeon generation', () => {
     }
   });
 
-  it('the Boss is always the last room of each floor (gates the page)', () => {
+  it('the Boss gates each page (last room on plain floors; just before the Altar on 0 & 2)', () => {
     const d = generateDungeon(123);
+    d.floors.forEach((floor, i) => {
+      if (ALTAR_FLOORS.has(i)) {
+        // the Altar follows the boss, so the boss is the second-to-last room and the Altar is last
+        expect(floor.rooms[floor.rooms.length - 1]!.kind).toBe(RoomKind.Altar);
+        expect(floor.rooms[floor.rooms.length - 2]!.kind).toBe(RoomKind.Boss);
+      } else {
+        expect(floor.rooms[floor.rooms.length - 1]!.kind).toBe(RoomKind.Boss);
+      }
+    });
+  });
+
+  it('every Altar offers exactly three Pact boosts (deterministic from the seed)', () => {
+    const d = generateDungeon(99);
     for (const floor of d.floors) {
-      expect(floor.rooms[floor.rooms.length - 1]!.kind).toBe(RoomKind.Boss);
+      const altar = floor.rooms.find((r) => r.kind === RoomKind.Altar);
+      if (!altar) continue;
+      expect(altar.pactOffers).toBeDefined();
+      expect(altar.pactOffers!.length).toBe(3);
+      // the three boosts within one Altar are distinct stats
+      const stats = altar.pactOffers!.map((o) => o.stat);
+      expect(new Set(stats).size).toBe(3);
     }
   });
 });

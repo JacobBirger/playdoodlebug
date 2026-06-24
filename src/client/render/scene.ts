@@ -6,7 +6,7 @@ import { PALETTE } from '../../shared/palette';
 import type { GameState } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wcircle, wrect } from './doodle';
-import { Phase, PenId } from '../../shared/sim/types';
+import { Phase, PenId, RoomKind } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank, drawTankAmmo, drawTankFuel } from './tank';
@@ -17,6 +17,7 @@ import {
   drawGameOver,
   drawTitle,
   drawBarracks,
+  drawAltar,
   drawWon,
   drawFloorIntro,
   drawRoomCredit,
@@ -198,7 +199,8 @@ export const renderScene = (
         flags.loadout,
         PLAYER.startHp - s.player.hp,
         s.player.stats,
-        flags.emblemData
+        flags.emblemData,
+        s.pactsTaken
       );
       // magazine clip status floated above the tank (pips while shooting, bar while reloading)
       if (usesMagazine(s.player.gun)) drawTankAmmo(ctx, s.player, s.player.x, s.player.y);
@@ -212,6 +214,8 @@ export const renderScene = (
 
   drawHUD(ctx, b, s);
   if (s.roomAuthor && s.phase === Phase.Playing) drawRoomCredit(ctx, w, s.roomAuthor);
+  // ENDGAME: the Red-Pen Pact banner while standing in an Altar room (a Playing-phase overlay).
+  if (s.phase === Phase.Playing && s.roomKind === RoomKind.Altar) drawAltar(ctx, w, s);
   if (!flags.started) drawTitle(ctx, w, h);
   else if (s.phase === Phase.Barracks) drawBarracks(ctx, b, w, h, s);
   else if (s.phase === Phase.Won && !flags.suppressEndText) drawWon(ctx, w, h);

@@ -12,11 +12,14 @@ import {
   RoomKind,
   Stat,
   STAT_IDS,
+  PACT_STAT_IDS,
   type Dungeon,
   type FloorPlan,
   type Offer,
+  type PactOffer,
   type RoomPlan,
 } from './types';
+import { PACT } from './constants';
 
 /** Exact enemy-room ramp, design §5. Index = floor. */
 export const ENEMY_ROOMS_PER_FLOOR = [5, 7, 9, 11] as const;
@@ -49,7 +52,26 @@ const rollOffers = (rng: Rng): Offer[] => {
   return offers;
 };
 
-const buildFloor = (rng: Rng, surface: number, enemyRooms: number): FloorPlan => {
+/**
+ * ENDGAME — the Altar appears after Boss 1 (floor 0) and Boss 3 (floor 2). Its Red-Pen Pact offers
+ * three DISTINCT stat boosts to choose one of. Deterministic from the supplied rng. Press Harder may
+ * appear here, and its ≥1-per-run guarantee is enforced at load time (state.ts) using a run flag.
+ */
+const ALTAR_FLOORS: ReadonlySet<number> = new Set([0, 2]);
+
+const rollPactOffers = (rng: Rng): PactOffer[] => {
+  const offers: PactOffer[] = [];
+  const used = new Set<number>();
+  while (offers.length < 3) {
+    const stat = rng.pick(PACT_STAT_IDS);
+    if (used.has(stat)) continue;
+    used.add(stat);
+    offers.push({ stat, levels: PACT.boostLevels });
+  }
+  return offers;
+};
+
+const buildFloor = (rng: Rng, surface: number, enemyRooms: number, floor: number): FloorPlan => {
   const rooms: RoomPlan[] = [];
   for (let i = 0; i < enemyRooms; i++) {
     rooms.push({ kind: RoomKind.Enemy, seed: rng.state() ^ (rng.int(0xffffffff) >>> 0) });
@@ -60,6 +82,15 @@ const buildFloor = (rng: Rng, surface: number, enemyRooms: number): FloorPlan =>
     offers: rollOffers(rng),
   });
   rooms.push({ kind: RoomKind.Boss, seed: rng.int(0xffffffff) >>> 0 });
+  // the Altar follows the boss it appears after (Boss 1 / Boss 3). It's the floor's final room, so
+  // the boss still gates the page — the player only reaches the Altar by beating that boss.
+  if (ALTAR_FLOORS.has(floor)) {
+    rooms.push({
+      kind: RoomKind.Altar,
+      seed: rng.int(0xffffffff) >>> 0,
+      pactOffers: rollPactOffers(rng),
+    });
+  }
   return { surface, rooms };
 };
 
@@ -67,7 +98,7 @@ export const generateDungeon = (seed: number): Dungeon => {
   const rng = makeRng(seed);
   const floors: FloorPlan[] = [];
   for (let f = 0; f < FLOOR_COUNT; f++) {
-    floors.push(buildFloor(rng, f, ENEMY_ROOMS_PER_FLOOR[f]!));
+    floors.push(buildFloor(rng, f, ENEMY_ROOMS_PER_FLOOR[f]!, f));
   }
   return { seed, floors };
 };
