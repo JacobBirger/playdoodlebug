@@ -208,6 +208,8 @@ export const BossKind = {
   DiceTower: 6, // alt floor 3 (Box Fort) — stacked cardboard cubes that hop/charge & shed a cube minion per tier
   Monument: 7, // ENDGAME (the Altar) — a pristine graphite "ideal tank"; shoot it 5× to wake, then a
   //              spread-shot tank-boss. Drops a pencil piece on defeat (no heal). See boss.ts.
+  Student: 8, // ENDGAME (The Cover) — the secret true-final boss: a pure bullet-hell with NO adds,
+  //             multi-phase by tool (pencil→pen→compass→eraser) with ruler sweeps between. See boss.ts.
 } as const;
 export type BossKindId = (typeof BossKind)[keyof typeof BossKind];
 

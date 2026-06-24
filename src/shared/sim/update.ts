@@ -910,6 +910,9 @@ export const update = (game: Game, input: Input): void => {
     s.inkCollected += BOSS_INK_VALUE;
     if (s.boss.kind === BossKind.Monument) {
       s.pencilPieces = Math.min(2, s.pencilPieces + 1); // two Altars → two pieces → the full pencil
+    } else if (s.boss.kind === BossKind.Student) {
+      // THE STUDENT is the final boss — beating it clears the Cover → Won. No heal drop (the reward is
+      // the secret ending + the score; Phase 5 wires the multiplier/badge).
     } else {
       s.healthDrops.push({ x: s.boss.x, y: s.boss.y });
     }

@@ -206,6 +206,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
       loadout,
       emblemData,
       deathT: deathBoilFrame == null ? null : boil.frame - deathBoilFrame,
+      reduced,
     });
     ctx.restore();
 

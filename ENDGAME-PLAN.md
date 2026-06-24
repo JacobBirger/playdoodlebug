@@ -300,6 +300,39 @@ Implemented:
 Phase-3 scope note: the Cover currently has no boss — Phase 4 spawns THE STUDENT here (bullet-hell).
 `reachedCover` is set but not yet persisted as a badge (Phase 5, server-validated via the re-sim).
 
+## Phase 4 — DONE (The Student — the bullet-hell)
+
+`BossKind.Student` (8), spawned in the Cover. A pure bullet-hell with **NO adds/summons** — it never
+calls `addFoe` (a test asserts `foes` stays empty for 600 ticks). Multi-phase by HP fraction, themed
+by tool, with ruler-beam sweeps threading between, reusing the boss framework + `fireBullet`.
+
+Implemented:
+- **constants.ts `STUDENT`**: hp 90, radius 30, phase thresholds `[0.75, 0.5, 0.25]`, plus per-phase
+  params (pencil streams / pen-ink spray / compass-arc beams / eraser-shaving shotgun) and the
+  independent ruler sweep (cooldown/windup/beam).
+- **boss.ts**: `spawnStudent(s)`; `studentPhase(boss)` derives the phase 0–3 from HP each tick;
+  `stepStudent` runs the phase pattern off `boss.fire`/`boss.phase` and the ruler sweep off `boss.field`
+  (windup telegraph → beam laid by `fireRulerBeam`, locked angle in `boss.dir`). Hovers in a slow
+  figure-eight; body contact damages via the generic guard. Wired into `stepBoss`.
+- **Damage/death**: the Student takes damage through the generic body hit → `damageBoss(boss, dmg)`
+  with Press Harder applied (it's a boss). On death it drops **no heart** (final boss; the reward is
+  the secret ending + Phase-5 score/badge); the Cover then clears → `advanceRoom` → `Won`.
+- **state.ts**: the Cover load branch now `spawnStudent`s (was an empty arena in Phase 3).
+- **render**: `drawStudent` — the kid drawn huge on the cover, holding the current phase's tool
+  (pencil/pen/compass/eraser), with a margin-red ruler telegraph line during wind-up. The HP bar names
+  the current tool-phase.
+- **Reduced motion (determinism-safe)**: bullet COUNTS are never changed (shared daily / replay).
+  Instead a presentation flag `SceneFlags.reduced` (already detected in `boot.ts`) makes foe bullets
+  render steadier/larger with a paper-coloured core so the dense Student walls stay legible. Threaded
+  boot → renderScene.
+- **Tests**: `student.test.ts` — spawns in the Cover at full HP, pure bullet-hell (no adds, but fires),
+  escalates through all four phases as HP drops, Cover clears → Won on defeat (no heal drop), Press
+  Harder kills it faster. Gate green: type-check, eslint, **209** tests, build.
+
+Phase-4 scope note: scoring/badge/server-auth is Phase 5 — clearing the Cover currently just ends the
+run at `Won` like any clear. Balance (the +3 lamination buffer vs. pattern density) gets its pass in
+Phase 5; the numbers all live in `STUDENT`.
+
 ## Ambiguities to resolve while building
 - **Where the Altar lives in the dungeon:** simplest deterministic placement = a dedicated
   `RoomKind.Altar` room appended right after the boss room on floors 0 and 2 (so it loads on clearing

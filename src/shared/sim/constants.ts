@@ -349,6 +349,60 @@ export const MONUMENT = {
   driftSpeed: 1.1,
 } as const;
 
+/**
+ * ENDGAME — THE STUDENT (the secret true-final boss, on The Cover). A pure BULLET-HELL with NO adds/
+ * summons: a Mega-Satan-style superboss reskinned as the kid who drew the notebook, fought huge on the
+ * front cover. Multi-phase, escalating as HP drops, each phase themed by a TOOL, with ruler-beam sweeps
+ * threading between phases. Tuned against the +3 lamination buffer and a likely Press-Harder build.
+ *
+ * Phases are derived from the HP fraction (boss.stage), so they escalate smoothly:
+ *   0 pencil-stroke streams · 1 pen-ink spray · 2 compass-arc beams · 3 eraser-shaving shotgun.
+ * Determinism note: bullet COUNTS are fixed (shared daily / replay). Reduced-motion only affects how
+ * the dense patterns are DRAWN (client), never how many bullets the sim spawns.
+ */
+export const STUDENT = {
+  /** big HP — the top of the mountain. Long fight, beatable with the lamination buffer + Press Harder. */
+  hp: 90,
+  /** body radius (drawn huge by the renderer; this is the damageable core) */
+  radius: 30,
+  /** HP-fraction thresholds for entering phases 1/2/3 (phase 0 above the first). Descending. */
+  phaseAt: [0.75, 0.5, 0.25] as const,
+  /** drift speed of the body as it hovers over the cover (px/frame) */
+  driftSpeed: 0.9,
+
+  // ── phase 0: pencil-stroke streams — tight aimed bursts that "scribble" toward the player ──
+  pencilFire: 18, // frames between shots in a stream
+  pencilShots: 5, // shots per stream burst
+  pencilGap: 95, // frames between streams
+  pencilSpeed: 4.2,
+  pencilJitter: 0.10, // small aim jitter so the stream reads as a hand-drawn scribble
+
+  // ── phase 1: pen-ink spray — wide radial volleys (an ink flick across the page) ──
+  penFire: 70,
+  penArms: 14, // bullets per ring
+  penSpeed: 3.0,
+  penSpin: 0.21, // each ring rotates by this (radians) so the spray sweeps
+
+  // ── phase 2: compass-arc beams — a rotating arc of bullets swept like a compass ──
+  compassFire: 7, // frames between arc emissions (rapid → a continuous sweeping wall)
+  compassArc: 0.55, // angular width of the arc (radians)
+  compassBulletsPerArc: 5,
+  compassSweepSpeed: 0.05, // radians/frame the arc centre rotates
+  compassSpeed: 3.4,
+
+  // ── phase 3: eraser-shaving shotgun — punchy aimed shotgun cones, with pauses to dodge into ──
+  eraserFire: 55,
+  eraserPellets: 9,
+  eraserSpread: 0.7,
+  eraserSpeed: 4.6,
+
+  // ── ruler-beam sweeps — a telegraphed straight beam line that sweeps across, between phases ──
+  rulerEvery: 320, // frames between ruler sweeps (independent of phase timer)
+  rulerWindup: 60, // telegraph frames before the beam fires
+  rulerBullets: 16, // bullets laid along the beam line when it fires
+  rulerSpeed: 3.2,
+} as const;
+
 export const SCORCH = {
   count: 7,
   spread: 0.7,

@@ -31,7 +31,7 @@ import {
 import { generateDungeon, buildInfiniteSection } from './gen';
 import { buildRoom, clearPocket } from './world';
 import { spawnFoes, floorBudget, infiniteBudget } from './foes';
-import { spawnBoss, spawnMonument } from './boss';
+import { spawnBoss, spawnMonument, spawnStudent } from './boss';
 import { stampSerializedRoom } from './ugc';
 import { roomFloor } from '../room';
 
@@ -192,9 +192,10 @@ export const loadCurrentRoom = (game: Game): void => {
     // reachedCover (sim-derived → the server re-sim reproduces it; the badge's trust anchor).
     s.reachedCover = true;
     s.player.lamination = LAMINATION_LAYERS;
-    s.foes = [];
-    // Phase 4 spawns THE STUDENT here (a bullet-hell boss). For now the Cover is an (empty) arena that
-    // clears on entry, so the run can complete through it end-to-end.
+    // THE STUDENT — the secret true-final boss (a pure bullet-hell, no adds). Beating it clears the
+    // Cover → Won (the secret ending). The lamination buffer + a likely Press-Harder build are what
+    // make the fight survivable.
+    spawnStudent(s);
     s.player.x = (s.cols / 2) * s.cell;
     s.player.y = (s.rows - 2.5) * s.cell;
     clearPocket(s, s.player.x, s.player.y, 1);

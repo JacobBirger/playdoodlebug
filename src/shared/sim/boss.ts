@@ -9,7 +9,7 @@
  *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
  */
 import type { Rng } from './rng';
-import { BOSS_BASE_HP, WORM, THREE_RS, DICE_TOWER, MONUMENT, foeBaseHp } from './constants';
+import { BOSS_BASE_HP, WORM, THREE_RS, DICE_TOWER, MONUMENT, STUDENT, foeBaseHp } from './constants';
 import {
   Boss,
   BossKind,
@@ -236,6 +236,45 @@ export const spawnMonument = (s: GameState, rng: Rng): void => {
 /** Is THE MONUMENT still dormant (not yet woken by the required hits)? */
 export const monumentDormant = (boss: Boss): boolean =>
   boss.kind === BossKind.Monument && boss.stage > 0;
+
+/**
+ * ENDGAME — spawn THE STUDENT in The Cover (the secret true-final boss). A big-HP bullet-hell hovering
+ * over the front cover. `field` is the ruler-sweep countdown (counts down to a telegraph then a beam),
+ * `dir` the locked ruler angle, `stage` the tool-phase (recomputed from HP each tick in stepStudent).
+ */
+export const spawnStudent = (s: GameState): void => {
+  const cx = (s.cols / 2) * s.cell;
+  const boss: Boss = {
+    kind: BossKind.Student,
+    x: cx,
+    y: s.rows * s.cell * 0.28,
+    r: STUDENT.radius,
+    hp: STUDENT.hp,
+    maxHp: STUDENT.hp,
+    stage: 0,
+    phase: 0,
+    fire: STUDENT.pencilGap,
+    hitFlash: 0,
+    flameCd: 0,
+    turrets: [],
+    facets: [],
+    worms: [],
+    field: STUDENT.rulerEvery, // ruler-sweep cooldown
+    dir: 0,
+    dead: false,
+  };
+  s.boss = boss;
+  s.foes = [];
+};
+
+/** THE STUDENT's current tool-phase (0..3) from its HP fraction — escalates as it's worn down. */
+const studentPhase = (boss: Boss): number => {
+  const frac = boss.hp / boss.maxHp;
+  if (frac > STUDENT.phaseAt[0]) return 0;
+  if (frac > STUDENT.phaseAt[1]) return 1;
+  if (frac > STUDENT.phaseAt[2]) return 2;
+  return 3;
+};
 
 /**
  * Is the boss's CORE (boss.x/y body circle) currently damageable by a bullet/flame? The Fortress core
@@ -581,6 +620,86 @@ const stepMonument = (s: GameState, boss: Boss): void => {
   }
 };
 
+/** Lay a line of `n` bullets along the ruler beam from (x,y) heading `ang` — a straight wall sweep. */
+const fireRulerBeam = (s: GameState, x: number, y: number, ang: number): void => {
+  for (let i = 0; i < STUDENT.rulerBullets; i++) {
+    // bullets spaced along the beam so it reads as a solid ruler line crossing the page
+    const ox = x + Math.cos(ang) * (i - STUDENT.rulerBullets / 2) * s.cell * 0.55;
+    const oy = y + Math.sin(ang) * (i - STUDENT.rulerBullets / 2) * s.cell * 0.55;
+    // each beam bullet travels PERPENDICULAR to the ruler line (the line sweeps forward)
+    fireBullet(s, ox, oy, ang + Math.PI / 2, STUDENT.rulerSpeed);
+  }
+};
+
+const stepStudent = (s: GameState, boss: Boss): void => {
+  const p = s.player;
+  boss.stage = studentPhase(boss); // tool-phase tracks HP
+
+  // hover/drift gently over the cover (a slow figure-eight) so it isn't a static target
+  boss.phase += 0.02;
+  boss.x = (s.cols / 2) * s.cell + Math.cos(boss.phase) * s.cell * 3;
+  boss.y = s.rows * s.cell * 0.28 + Math.sin(boss.phase * 2) * s.cell * 1.2;
+
+  const toP = Math.atan2(p.y - boss.y, p.x - boss.x);
+
+  // ── ruler-beam sweep (threads between phases, independent of the phase timer) ──
+  boss.field--;
+  if (boss.field === STUDENT.rulerWindup) {
+    boss.dir = toP; // lock the beam toward the player as the telegraph begins
+  }
+  if (boss.field <= 0) {
+    fireRulerBeam(s, boss.x, boss.y, boss.dir);
+    boss.field = STUDENT.rulerEvery; // reset the sweep cooldown
+  }
+
+  // ── tool-phase attack (NO adds — every phase is pure bullets) ──
+  boss.fire--;
+  if (boss.fire > 0) return;
+  switch (boss.stage) {
+    case 0: {
+      // PENCIL-STROKE STREAMS: a short burst of aimed shots with a hand-drawn jitter. We emit the
+      // whole burst across this volley (deterministic) then wait pencilGap before the next stream.
+      for (let i = 0; i < STUDENT.pencilShots; i++) {
+        const jitter = (i - STUDENT.pencilShots / 2) * STUDENT.pencilJitter;
+        fireBullet(s, boss.x, boss.y, toP + jitter, STUDENT.pencilSpeed);
+      }
+      boss.fire = STUDENT.pencilGap;
+      break;
+    }
+    case 1: {
+      // PEN-INK SPRAY: a full radial ring, rotated a little each volley so the spray sweeps around.
+      const base = boss.phase * STUDENT.penSpin;
+      for (let i = 0; i < STUDENT.penArms; i++) {
+        fireBullet(s, boss.x, boss.y, base + (i / STUDENT.penArms) * Math.PI * 2, STUDENT.penSpeed);
+      }
+      boss.fire = STUDENT.penFire;
+      break;
+    }
+    case 2: {
+      // COMPASS-ARC BEAMS: a narrow arc of bullets, its centre rotating like a compass — emitted
+      // rapidly so the arc reads as a continuous sweeping wall to thread.
+      const centre = toP + Math.sin(boss.phase * 3) * STUDENT.compassSweepSpeed * 30;
+      const n = STUDENT.compassBulletsPerArc;
+      for (let i = 0; i < n; i++) {
+        const t = n > 1 ? i / (n - 1) - 0.5 : 0;
+        fireBullet(s, boss.x, boss.y, centre + t * STUDENT.compassArc, STUDENT.compassSpeed);
+      }
+      boss.fire = STUDENT.compassFire;
+      break;
+    }
+    default: {
+      // ERASER-SHAVING SHOTGUN: a punchy aimed cone with a longer pause to dodge into.
+      const n = STUDENT.eraserPellets;
+      for (let i = 0; i < n; i++) {
+        const t = n > 1 ? i / (n - 1) - 0.5 : 0;
+        fireBullet(s, boss.x, boss.y, toP + t * STUDENT.eraserSpread, STUDENT.eraserSpeed);
+      }
+      boss.fire = STUDENT.eraserFire;
+      break;
+    }
+  }
+};
+
 /** Advance the active boss one tick. Caller guarantees boss is present and alive, player alive. */
 export const stepBoss = (s: GameState, rng: Rng): void => {
   const boss = s.boss;
@@ -610,6 +729,9 @@ export const stepBoss = (s: GameState, rng: Rng): void => {
       break;
     case BossKind.Monument:
       stepMonument(s, boss);
+      break;
+    case BossKind.Student:
+      stepStudent(s, boss);
       break;
   }
 

@@ -52,6 +52,10 @@ export type SceneFlags = {
   /** frames since the player died (drives the Defeat animation at the death spot), or null if alive.
    * Presentation-only — tracked by the boot loop, not the sim. */
   deathT?: number | null;
+  /** the user prefers reduced motion: the renderer keeps dense bullet patterns (e.g. The Student's)
+   * calm & legible — steadier, higher-contrast shots. Presentation-only; NEVER changes bullet counts
+   * (that would break determinism / the shared daily). */
+  reduced?: boolean | undefined;
 };
 
 export const renderScene = (
@@ -143,10 +147,19 @@ export const renderScene = (
   // bullets
   for (const bl of s.bullets) {
     if (bl.foe) {
+      // foe shots: a fixed PALETTE.foe literal (never tinted — incoming fire must always read). Under
+      // reduced motion, draw them a touch bigger with a paper-coloured core so dense walls (The
+      // Student's bullet-hell) stay legible without changing how many there are.
       ctx.fillStyle = PALETTE.foe;
       ctx.beginPath();
-      ctx.arc(bl.x, bl.y, 3.5, 0, Math.PI * 2);
+      ctx.arc(bl.x, bl.y, flags.reduced ? 4.5 : 3.5, 0, Math.PI * 2);
       ctx.fill();
+      if (flags.reduced) {
+        ctx.fillStyle = PALETTE.paper;
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // a box-bounced PENCIL shot is drawn lighter — the tell that it's spent its ricochet and the
       // next thing it touches will destroy it.

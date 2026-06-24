@@ -5,6 +5,7 @@
  */
 import { PALETTE, type PaletteKey } from '../../shared/palette';
 import { BossKind, type Boss } from '../../shared/sim/types';
+import { STUDENT } from '../../shared/sim/constants';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
 
@@ -24,10 +25,14 @@ const bossName = (k: number): string => {
       return 'THE DICE TOWER';
     case BossKind.Monument:
       return 'THE MONUMENT';
+    case BossKind.Student:
+      return 'THE STUDENT';
     default:
       return 'THE HAND';
   }
 };
+
+const STUDENT_PHASE_TELL = ['pencil', 'pen', 'compass', 'eraser'];
 
 const crayonColour = (key: string): string => PALETTE[key as PaletteKey] ?? PALETTE.ink;
 
@@ -294,6 +299,65 @@ const drawMonument = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void 
   ctx.restore();
 };
 
+const drawStudent = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // THE STUDENT drawn HUGE on the front cover: a big doodle kid gripping the tool of the current
+  // phase. A ruler-beam telegraph line is drawn while the sweep is winding up (boss.field low).
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+  // big round head
+  ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : '#e8d3bf';
+  ctx.beginPath();
+  ctx.arc(0, 0, boss.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 3;
+  wcircle(ctx, b, 0, 0, boss.r, 3);
+  // scribbly hair
+  ctx.lineWidth = 2;
+  for (let i = -3; i <= 3; i++) {
+    wline(ctx, b, i * 6, -boss.r + 2, i * 7, -boss.r - 10, 1.6);
+  }
+  // eyes (a determined glare — this is the final boss)
+  ctx.fillStyle = PALETTE.ink;
+  for (const ex of [-10, 10]) {
+    ctx.beginPath();
+    ctx.arc(ex, -4, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // a flat focused mouth
+  ctx.strokeStyle = PALETTE.ink;
+  wline(ctx, b, -10, 12, 10, 12, 1.4);
+  // the tool of the current phase, held out to one side (pencil/pen/compass/eraser)
+  const phase = Math.min(3, Math.max(0, boss.stage));
+  const toolCol = phase === 1 ? PALETTE.ink : phase === 2 ? PALETTE.margin : PALETTE.graphite;
+  ctx.strokeStyle = toolCol;
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  wline(ctx, b, boss.r - 4, 6, boss.r + 26, 18, 1.4);
+  ctx.lineCap = 'butt';
+  ctx.restore();
+
+  // ruler-beam telegraph: a faint margin-red line along the locked sweep angle during wind-up
+  if (boss.field <= STUDENT.rulerWindup) {
+    ctx.save();
+    ctx.strokeStyle = PALETTE.margin;
+    ctx.globalAlpha = 0.35 + 0.35 * (1 - boss.field / STUDENT.rulerWindup);
+    ctx.lineWidth = 3;
+    const L = 1000;
+    wline(
+      ctx,
+      b,
+      boss.x - Math.cos(boss.dir) * L,
+      boss.y - Math.sin(boss.dir) * L,
+      boss.x + Math.cos(boss.dir) * L,
+      boss.y + Math.sin(boss.dir) * L,
+      2
+    );
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+};
+
 export const drawBoss = (
   ctx: CanvasRenderingContext2D,
   b: Boil,
@@ -326,6 +390,9 @@ export const drawBoss = (
     case BossKind.Monument:
       drawMonument(ctx, b, boss);
       break;
+    case BossKind.Student:
+      drawStudent(ctx, b, boss);
+      break;
   }
 
   // a DORMANT Monument shows no HP bar — instead a "shoot it to wake it" prompt with the hits left.
@@ -357,5 +424,11 @@ export const drawBoss = (
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '16px "Gloria Hallelujah"';
   ctx.fillText(bossName(boss.kind), w / 2, y - 6);
+  // THE STUDENT: name the current tool-phase under the bar so the escalation reads.
+  if (boss.kind === BossKind.Student) {
+    ctx.font = '12px "Patrick Hand"';
+    ctx.fillStyle = PALETTE.graphite;
+    ctx.fillText(STUDENT_PHASE_TELL[Math.min(3, Math.max(0, boss.stage))]!, w / 2, y + 26);
+  }
   ctx.textAlign = 'left';
 };
