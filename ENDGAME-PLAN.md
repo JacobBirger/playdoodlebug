@@ -233,6 +233,40 @@ Phase-1 scope note: the Monument is NOT here yet (Phase 2). In Phase 1 the Altar
 so the tear opens immediately and the Pact is purely optional. `pencilPieces` is wired into state but
 not yet awarded. Placement decision (Altar = dedicated room after the boss on floors 0 & 2) is locked.
 
+## Phase 2 — DONE (the Monument)
+
+The Altar now holds BOTH aspects: the Red-Pen Pact (overlay) AND the Monument (a boss). The room only
+clears — and its tear opens — once the Monument is woken and beaten. So the Altar is no longer
+clear-on-entry: it gates on the Monument via the existing `roomCleared` (`!boss || boss.dead`).
+
+Implemented:
+- **Types/constants**: `BossKind.Monument` (7). `MONUMENT { wakeHits:5, hp:14, spreadShots:3,
+  spread:0.5, fire:70, shotSpeed:3.6, radius:22, driftSpeed:1.1 }`.
+- **boss.ts**: `spawnMonument(s, rng)` — spawns DORMANT, with `boss.stage = wakeHits` as the
+  wake-hits-remaining counter (0 ⇒ awake). `monumentDormant(boss)` helper. `bossVulnerable` returns
+  false while dormant (no HP damage until woken). `stepMonument`: dormant ⇒ inert (no move/fire/contact);
+  awake ⇒ strafes around the player and fires a 3-shot spread on a timer. Wired into `stepBoss` + the
+  generic contact-damage guard skips a dormant statue.
+- **update.ts `hitBoss`**: a bullet on a dormant Monument decrements the wake counter (NO hp damage,
+  ignores Press Harder); once awake it falls through to the generic body hit → `damageBoss(boss, dmg)`
+  with Press Harder applied (the owner-confirmed "Monument counts as a boss" behaviour).
+- **update.ts boss-death**: the Monument drops a **pencil piece** (`s.pencilPieces = min(2, +1)`) and
+  **NO heal**; every other boss still drops its heart. (It still tallies a boss kill + `BOSS_INK_VALUE`,
+  consistent with "ink ∝ difficulty".)
+- **state.ts**: the Altar load branch now `spawnMonument`s and stands the player down in the lower
+  arena (like a boss room). Pact resolution + guarantee unchanged.
+- **Render**: `drawMonument` (graphite statue on a plinth while dormant → hard graphite tank-boss
+  awake); the boss HUD shows a "shoot it to wake it — N more" prompt while dormant instead of an HP
+  bar. Pencil-key indicator in `drawHUD` (half-pencil → whole "the pencil" once both pieces are in).
+- **Tests**: `monument.test.ts` — dormant spawn, exactly `wakeHits` to wake with no hp loss, no
+  contact damage while dormant, awake takes damage + drops a pencil piece (no heal), both Altars →
+  full pencil, per-run reset on `restart`, and Press Harder kills it in fewer hits. Gate green:
+  type-check, eslint, **197** tests, build.
+
+Phase-2 scope note: the full pencil (2 pieces) is assembled but does nothing yet — it's the key for
+The Cover (Phase 3). Order-emergence works: you can take Press Harder before waking the Monument
+(faster fight, but you fight down a heart from the Pact cost) — nothing gates or hints it.
+
 ## Ambiguities to resolve while building
 - **Where the Altar lives in the dungeon:** simplest deterministic placement = a dedicated
   `RoomKind.Altar` room appended right after the boss room on floors 0 and 2 (so it loads on clearing

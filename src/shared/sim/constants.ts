@@ -323,6 +323,32 @@ export const FLOOR_DIFFICULTY: readonly (readonly [number, number])[] = [
 /** Extra budget points added per INFINITE-NOTEBOOK section, on top of the Last Page band. */
 export const INFINITE_DIFFICULTY_PER_SECTION = 6;
 
+/**
+ * ENDGAME — THE MONUMENT (the Altar's angel aspect): a pristine graphite "ideal tank" statue. The
+ * player shoots it `wakeHits` times to wake it (these hits deal NO HP damage — they just rouse it,
+ * regardless of Press Harder). Once awake it's a spread-shot tank-boss (fires `spreadShots` in a
+ * `spread` cone instead of 1) with a normal healthbar, reusing the boss framework. On defeat it drops
+ * a pencil piece (a snapped-pencil half) — NO heal. Two Altars → two Monuments → the full pencil.
+ */
+export const MONUMENT = {
+  /** shots to land on the dormant statue before it wakes (hit-count, not damage) */
+  wakeHits: 5,
+  /** body HP once awake (a tense fight, comparable to a floor boss; Press Harder applies) */
+  hp: 14,
+  /** shots per volley once awake — the spread (3 instead of 1) */
+  spreadShots: 3,
+  /** total spread cone width (radians) across the 3 shots */
+  spread: 0.5,
+  /** frames between volleys */
+  fire: 70,
+  /** spread-shot bullet speed (px/frame) */
+  shotSpeed: 3.6,
+  /** body radius (a tank-sized statue) */
+  radius: 22,
+  /** gentle drift speed while awake (px/frame) — it strafes, it doesn't charge */
+  driftSpeed: 1.1,
+} as const;
+
 export const SCORCH = {
   count: 7,
   spread: 0.7,

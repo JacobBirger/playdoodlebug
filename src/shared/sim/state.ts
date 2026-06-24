@@ -30,7 +30,7 @@ import {
 import { generateDungeon, buildInfiniteSection } from './gen';
 import { buildRoom, clearPocket } from './world';
 import { spawnFoes, floorBudget, infiniteBudget } from './foes';
-import { spawnBoss } from './boss';
+import { spawnBoss, spawnMonument } from './boss';
 import { stampSerializedRoom } from './ugc';
 import { roomFloor } from '../room';
 
@@ -169,15 +169,19 @@ export const loadCurrentRoom = (game: Game): void => {
     s.foes = [];
     s.phase = Phase.Barracks;
   } else if (plan.kind === RoomKind.Altar) {
-    // ENDGAME: the Altar (after Boss 1 & 3). Phase 1 = the Red-Pen Pact only (the Monument lands in
-    // Phase 2). Resolve the Pact offers (enforcing the Press-Harder guarantee) and mark whether
-    // Press Harder was offered here so the second Altar can honour the ≥1/run promise.
-    // The Altar is a real room the player stands in: it has NO foes, so it's "clear" on entry and the
-    // tear opens immediately. The Pact is an overlay (pick 1/2/3 to take one, costing a heart);
-    // taking one is OPTIONAL — the player leaves by walking into the tear. So we stay in Playing.
+    // ENDGAME: the Altar (after Boss 1 & 3) holds BOTH aspects side by side. Resolve the Red-Pen Pact
+    // offers (enforcing the Press-Harder guarantee) and mark whether Press Harder was offered here so
+    // the second Altar can honour the ≥1/run promise. The Pact is a Playing-phase overlay (pick 1/2/3
+    // to take one, costing a heart — optional). The angel aspect, THE MONUMENT, is spawned as a boss:
+    // the room only "clears" (and the tear opens) once it's woken and beaten. Taking Press Harder
+    // before waking it is allowed — that order/tension is meant to emerge, not be scripted.
     s.pactOffers = resolvePactOffers(plan.pactOffers ?? [], s.pressHarderOffered, s.floor);
     if (s.pactOffers.some((o) => o.stat === Stat.PressHarder)) s.pressHarderOffered = true;
-    s.foes = [];
+    spawnMonument(s, game.rng);
+    // stand the player down in the lower arena (like a boss room) so the Monument reads on entry.
+    s.player.x = (s.cols / 2) * s.cell;
+    s.player.y = (s.rows - 2.5) * s.cell;
+    clearPocket(s, s.player.x, s.player.y, 1);
     s.phase = Phase.Playing;
   } else if (plan.kind === RoomKind.Boss) {
     // INFINITE bosses are drawn from any area; Daily bosses key off the current floor.

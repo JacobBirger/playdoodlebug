@@ -22,6 +22,8 @@ const bossName = (k: number): string => {
       return 'THE THREE Rs';
     case BossKind.DiceTower:
       return 'THE DICE TOWER';
+    case BossKind.Monument:
+      return 'THE MONUMENT';
     default:
       return 'THE HAND';
   }
@@ -253,6 +255,45 @@ const drawDiceTower = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void
   }
 };
 
+const drawMonument = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
+  // a pristine graphite "ideal tank" statue. DORMANT (boss.stage > 0): drawn in clean pencil grey on
+  // a little plinth, with chips taken out as it's shot toward waking. AWAKE: the plinth is gone and it
+  // reads as a hard graphite tank-boss aiming at the player.
+  const dormant = boss.stage > 0;
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+  if (dormant) {
+    // plinth under the statue
+    ctx.fillStyle = PALETTE.tape;
+    ctx.fillRect(-26, 16, 52, 8);
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1.6;
+    wrect(ctx, b, -26, 16, 52, 8, 1.4);
+  }
+  // hull — graphite (whitens on hit)
+  ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : PALETTE.graphite;
+  ctx.fillRect(-22, -16, 44, 32);
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2.6;
+  wrect(ctx, b, -22, -16, 44, 32, 2);
+  // turret + barrel (aimed up-ish while dormant; the awake step keeps it lively via boss drift)
+  ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : PALETTE.graphite;
+  ctx.beginPath();
+  ctx.arc(0, 0, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 3;
+  wline(ctx, b, 0, 0, 0, -22, 1.4);
+  // "ideal" sparkle while dormant; wake-chips as it's shot
+  if (dormant) {
+    ctx.strokeStyle = PALETTE.paper;
+    ctx.lineWidth = 1.4;
+    wline(ctx, b, 10, -10, 14, -14, 1);
+    wline(ctx, b, 12, -12, 12, -12, 1);
+  }
+  ctx.restore();
+};
+
 export const drawBoss = (
   ctx: CanvasRenderingContext2D,
   b: Boil,
@@ -282,12 +323,29 @@ export const drawBoss = (
     case BossKind.DiceTower:
       drawDiceTower(ctx, b, boss);
       break;
+    case BossKind.Monument:
+      drawMonument(ctx, b, boss);
+      break;
   }
 
-  // health bar across the top
+  // a DORMANT Monument shows no HP bar — instead a "shoot it to wake it" prompt with the hits left.
+  const dormantMonument = boss.kind === BossKind.Monument && boss.stage > 0;
   const pad = 60;
   const barW = w - pad * 2;
   const y = 70;
+  if (dormantMonument) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = '16px "Gloria Hallelujah"';
+    ctx.fillText('THE MONUMENT', w / 2, y - 6);
+    ctx.font = '13px "Patrick Hand"';
+    ctx.fillStyle = PALETTE.graphite;
+    ctx.fillText(`shoot the statue to wake it — ${boss.stage} more`, w / 2, y + 12);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  // health bar across the top
   ctx.fillStyle = 'rgba(31,42,82,0.15)';
   ctx.fillRect(pad, y, barW, 12);
   ctx.fillStyle = PALETTE.margin;

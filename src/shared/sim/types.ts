@@ -203,6 +203,8 @@ export const BossKind = {
   CrayonWorm: 4, // alt floor/section 1 — a segmented worm of crayons; contact damage; splits like Larry Jr.
   ThreeRs: 5, // alt floor 2 (Detention) — chalkboard with 3 roaming, firing chalk "eyes"; pop all to expose the core
   DiceTower: 6, // alt floor 3 (Box Fort) — stacked cardboard cubes that hop/charge & shed a cube minion per tier
+  Monument: 7, // ENDGAME (the Altar) — a pristine graphite "ideal tank"; shoot it 5× to wake, then a
+  //              spread-shot tank-boss. Drops a pencil piece on defeat (no heal). See boss.ts.
 } as const;
 export type BossKindId = (typeof BossKind)[keyof typeof BossKind];
 

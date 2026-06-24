@@ -9,7 +9,7 @@
  *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
  */
 import type { Rng } from './rng';
-import { BOSS_BASE_HP, PLAYER, WORM, THREE_RS, DICE_TOWER, foeBaseHp } from './constants';
+import { BOSS_BASE_HP, PLAYER, WORM, THREE_RS, DICE_TOWER, MONUMENT, foeBaseHp } from './constants';
 import {
   Boss,
   BossKind,
@@ -202,6 +202,42 @@ export const spawnBoss = (s: GameState, floor: number, rng: Rng, extraScale = 0)
 };
 
 /**
+ * ENDGAME — spawn THE MONUMENT in the Altar. It starts DORMANT (a pristine graphite statue): `stage`
+ * holds the wake-hits remaining (MONUMENT.wakeHits → 0). While dormant it takes no HP damage and
+ * doesn't fire; landing `wakeHits` shots rouses it into a spread-shot tank-boss with `MONUMENT.hp`.
+ * Sits in the upper arena like the other bosses so the fight opens with room to read it.
+ */
+export const spawnMonument = (s: GameState, rng: Rng): void => {
+  void rng; // (kept for signature parity with spawnBoss; the Monument needs no rolled variation)
+  const cx = (s.cols / 2) * s.cell;
+  const boss: Boss = {
+    kind: BossKind.Monument,
+    x: cx,
+    y: s.rows * s.cell * 0.32,
+    r: MONUMENT.radius,
+    hp: MONUMENT.hp,
+    maxHp: MONUMENT.hp,
+    stage: MONUMENT.wakeHits, // wake-hits remaining; 0 ⇒ awake
+    phase: 0,
+    fire: MONUMENT.fire,
+    hitFlash: 0,
+    flameCd: 0,
+    turrets: [],
+    facets: [],
+    worms: [],
+    field: 0,
+    dir: 0,
+    dead: false,
+  };
+  s.boss = boss;
+  s.foes = [];
+};
+
+/** Is THE MONUMENT still dormant (not yet woken by the required hits)? */
+export const monumentDormant = (boss: Boss): boolean =>
+  boss.kind === BossKind.Monument && boss.stage > 0;
+
+/**
  * Is the boss's CORE (boss.x/y body circle) currently damageable by a bullet/flame? The Fortress core
  * is shielded until its turrets fall. THE CRAYON WORM has no central core — its only weak points are
  * the per-body heads (handled in hitBoss), so the generic body/flame collision must skip it.
@@ -212,6 +248,8 @@ export const bossVulnerable = (boss: Boss): boolean => {
     return boss.turrets.every((t) => t.dead);
   }
   if (boss.kind === BossKind.CrayonWorm) return false;
+  // THE MONUMENT takes no HP damage until it's been woken (the wake hits are handled in hitBoss).
+  if (boss.kind === BossKind.Monument) return boss.stage <= 0;
   return true;
 };
 
@@ -517,6 +555,34 @@ export const damageWorm = (boss: Boss, w: WormBody, rng: Rng, amount = 1): void 
   if (boss.worms.length === 0) boss.dead = true;
 };
 
+const stepMonument = (s: GameState, boss: Boss): void => {
+  // DORMANT: a still statue — it neither moves nor fires until woken (wake hits land in hitBoss).
+  if (boss.stage > 0) return;
+  // AWAKE: a spread-shot tank-boss. It strafes gently perpendicular to the player (reads as a tank
+  // sidestepping) and fires a 3-shot spread aimed at the player on a timer.
+  const p = s.player;
+  const toP = Math.atan2(p.y - boss.y, p.x - boss.x);
+  // strafe around the player: move along the tangent, drifting slightly inward so it stays engaged
+  boss.phase += 0.02;
+  const strafe = toP + Math.PI / 2;
+  boss.x += Math.cos(strafe) * MONUMENT.driftSpeed * Math.sin(boss.phase);
+  boss.y += Math.sin(strafe) * MONUMENT.driftSpeed * Math.sin(boss.phase);
+  // keep it inside the upper arena
+  const pad = boss.r + s.cell;
+  boss.x = Math.max(pad, Math.min(s.cols * s.cell - pad, boss.x));
+  boss.y = Math.max(pad, Math.min(s.rows * s.cell * 0.6, boss.y));
+  boss.fire--;
+  if (boss.fire <= 0) {
+    boss.fire = MONUMENT.fire;
+    // shots fanned across MONUMENT.spread, centred on the aim at the player
+    const n: number = MONUMENT.spreadShots;
+    for (let i = 0; i < n; i++) {
+      const t = n > 1 ? i / (n - 1) - 0.5 : 0; // -0.5..0.5 across the cone
+      fireBullet(s, boss.x, boss.y, toP + t * MONUMENT.spread, MONUMENT.shotSpeed);
+    }
+  }
+};
+
 /** Advance the active boss one tick. Caller guarantees boss is present and alive, player alive. */
 export const stepBoss = (s: GameState, rng: Rng): void => {
   const boss = s.boss;
@@ -544,12 +610,17 @@ export const stepBoss = (s: GameState, rng: Rng): void => {
     case BossKind.DiceTower:
       stepDiceTower(s, boss, rng);
       break;
+    case BossKind.Monument:
+      stepMonument(s, boss);
+      break;
   }
 
-  // boss body touches the player — the worm handles its own per-segment contact in its step.
+  // boss body touches the player — the worm handles its own per-segment contact in its step. A
+  // DORMANT Monument is an inert statue, so it deals no contact damage until it wakes.
   const p = s.player;
   if (
     boss.kind !== BossKind.CrayonWorm &&
+    !monumentDormant(boss) &&
     p.hp > 0 &&
     p.inv <= 0 &&
     Math.hypot(p.x - boss.x, p.y - boss.y) < boss.r + p.r

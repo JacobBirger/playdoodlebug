@@ -69,6 +69,33 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
     ctx.globalAlpha = 1;
   }
 
+  // ENDGAME — the pencil key: two snapped-pencil halves assembled at the two Altars. Drawn to the
+  // right of the armour row once you hold ≥1 piece; at 2 the halves meet into a whole pencil (the
+  // key that unlocks The Cover). Pure key — no combat readout.
+  if (s.pencilPieces > 0) {
+    const whole = s.pencilPieces >= 2;
+    const bx = 86 + PLAYER.startHp * 26 + 12;
+    ctx.save();
+    ctx.translate(bx, 19);
+    // pencil body (graphite) — two short halves with a gap, or one joined pencil when whole
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    if (whole) {
+      wline(ctx, b, -16, 0, 16, 0, 1.4);
+    } else {
+      wline(ctx, b, -16, 0, -4, 0, 1.4); // just the first half (snapped)
+    }
+    // sharpened tip in ink + a margin-red eraser nub on the whole pencil
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2;
+    wline(ctx, b, 16, 0, 21, 0, 1);
+    ctx.restore();
+    ctx.fillStyle = whole ? PALETTE.ink : PALETTE.graphite;
+    ctx.font = '11px "Patrick Hand"';
+    ctx.fillText(whole ? 'the pencil' : 'half a pencil', bx - 18, 38);
+  }
+
   // active pen + its trait
   const g = PENS[p.gun];
   ctx.fillStyle = penColor(g.col);

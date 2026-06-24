@@ -1,0 +1,145 @@
+/**
+ * ENDGAME — THE MONUMENT (the Altar's angel aspect, Phase 2). Tests the wake mechanic (5 hits, no HP
+ * damage while dormant), the spread-shot fight, the pencil-piece drop (no heal), assembling the full
+ * pencil across two Altars, per-run reset, and that Press Harder speeds the kill.
+ */
+import { describe, expect, it } from 'vitest';
+import { createGame, loadCurrentRoom, restart, type Game } from './state';
+import { monumentDormant } from './boss';
+import { update } from './update';
+import { emptyInput, BossKind, RoomKind, Stat, PenId, type Bullet } from './types';
+import { MONUMENT, CELL, PACT } from './constants';
+
+const COLS = 20;
+const ROWS = 15;
+
+/** Build a game and load its floor-`floor` Altar room (floors 0 & 2 carry one). */
+const enterAltar = (seed: number, floor: number): Game => {
+  const game = createGame(seed, COLS, ROWS, CELL);
+  game.state.floor = floor;
+  const rooms = game.state.dungeon.floors[floor]!.rooms;
+  game.state.roomIndex = rooms.findIndex((r) => r.kind === RoomKind.Altar);
+  loadCurrentRoom(game);
+  return game;
+};
+
+/** Fire one player bullet straight into the boss core this tick (used to wake/damage the Monument). */
+const hitBossOnce = (game: Game): void => {
+  const boss = game.state.boss!;
+  const bullet: Bullet = {
+    x: boss.x,
+    y: boss.y,
+    vx: 0,
+    vy: 0,
+    bnc: 0,
+    life: 10,
+    foe: false,
+    pen: PenId.Pencil,
+    pierce: 0,
+    bounced: false,
+    boxBounced: false,
+  };
+  game.state.bullets.push(bullet);
+  update(game, emptyInput());
+};
+
+describe('The Monument — wake mechanic', () => {
+  it('spawns dormant in the Altar with a wake counter and no HP bar yet', () => {
+    const game = enterAltar(1, 0);
+    const boss = game.state.boss!;
+    expect(boss.kind).toBe(BossKind.Monument);
+    expect(monumentDormant(boss)).toBe(true);
+    expect(boss.stage).toBe(MONUMENT.wakeHits);
+  });
+
+  it('takes MONUMENT.wakeHits shots to wake — and NO hp damage while dormant', () => {
+    const game = enterAltar(1, 0);
+    const boss = game.state.boss!;
+    for (let i = 0; i < MONUMENT.wakeHits; i++) {
+      expect(monumentDormant(boss)).toBe(true);
+      expect(boss.hp).toBe(MONUMENT.hp); // dormant: hits rouse, they don't damage
+      hitBossOnce(game);
+    }
+    expect(monumentDormant(boss)).toBe(false); // awake after the required hits
+    expect(boss.stage).toBe(0);
+    expect(boss.hp).toBe(MONUMENT.hp); // still full hp — waking dealt none
+  });
+
+  it('a dormant Monument deals no contact damage (it is an inert statue)', () => {
+    const game = enterAltar(1, 0);
+    const s = game.state;
+    s.player.x = s.boss!.x;
+    s.player.y = s.boss!.y; // stand right on the statue
+    const hp0 = s.player.hp;
+    for (let i = 0; i < 10; i++) update(game, emptyInput());
+    expect(s.player.hp).toBe(hp0);
+  });
+});
+
+describe('The Monument — the fight & the pencil', () => {
+  /** Wake the Monument, then kill it with raw hits; returns the game post-death-tick. */
+  const wakeAndKill = (game: Game): void => {
+    for (let i = 0; i < MONUMENT.wakeHits; i++) hitBossOnce(game);
+    // park the player away so the awake Monument's drift/contact doesn't interfere with the kill
+    game.state.player.x = 2 * CELL;
+    game.state.player.y = (ROWS - 2) * CELL;
+    let guard = 0;
+    while (game.state.boss && !game.state.boss.dead && guard++ < 200) hitBossOnce(game);
+  };
+
+  it('awake, it takes normal boss damage and on death drops a pencil piece — NO heal', () => {
+    const game = enterAltar(1, 0);
+    const s = game.state;
+    expect(s.pencilPieces).toBe(0);
+    wakeAndKill(game);
+    expect(s.boss!.dead).toBe(true);
+    expect(s.pencilPieces).toBe(1); // a snapped-pencil half
+    expect(s.healthDrops.length).toBe(0); // the Monument drops NO heal
+  });
+
+  it('clearing both Altars assembles the full pencil (2 pieces)', () => {
+    // first Altar (floor 0)
+    const game = enterAltar(1, 0);
+    wakeAndKill(game);
+    expect(game.state.pencilPieces).toBe(1);
+    // carry pencil state to the second Altar (floor 2) of the SAME run/seed
+    const pieces = game.state.pencilPieces;
+    game.state.floor = 2;
+    const rooms = game.state.dungeon.floors[2]!.rooms;
+    game.state.roomIndex = rooms.findIndex((r) => r.kind === RoomKind.Altar);
+    loadCurrentRoom(game);
+    game.state.pencilPieces = pieces; // (loadCurrentRoom doesn't touch run-scoped pencil state)
+    wakeAndKill(game);
+    expect(game.state.pencilPieces).toBe(2); // the full pencil
+  });
+
+  it('pencil pieces reset to 0 on restart (run-scoped, never persisted)', () => {
+    const game = enterAltar(1, 0);
+    wakeAndKill(game);
+    expect(game.state.pencilPieces).toBe(1);
+    restart(game);
+    expect(game.state.pencilPieces).toBe(0);
+  });
+});
+
+describe('The Monument — Press Harder applies (it is a boss)', () => {
+  it('with Press Harder, fewer hits are needed to kill it once awake', () => {
+    const countKillHits = (pressLevel: number): number => {
+      const game = enterAltar(1, 0);
+      const s = game.state;
+      s.player.stats[Stat.PressHarder] = pressLevel;
+      for (let i = 0; i < MONUMENT.wakeHits; i++) hitBossOnce(game); // wake (unaffected by Press Harder)
+      s.player.x = 2 * CELL;
+      s.player.y = (ROWS - 2) * CELL;
+      let hits = 0;
+      while (s.boss && !s.boss.dead && hits < 200) {
+        hitBossOnce(game);
+        hits++;
+      }
+      return hits;
+    };
+    const plain = countKillHits(0);
+    const pressed = countKillHits(PACT.boostLevels);
+    expect(pressed).toBeLessThan(plain); // the damage-up makes the Monument fight faster
+  });
+});

@@ -470,6 +470,17 @@ const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void 
   // PRESS HARDER (the Red-Pen Pact's exclusive damage-up): a player hit deals this much to a boss.
   // Boss-only by design (trash is one-hit). Default 1 when the stat is unowned.
   const dmg = bossHitDamage(s.player.stats[Stat.PressHarder] ?? 0);
+  // THE MONUMENT: while dormant, a hit ROUSES it (decrements the wake counter, no HP damage,
+  // regardless of Press Harder); once awake it takes normal boss damage via the generic body hit below.
+  if (boss.kind === BossKind.Monument && boss.stage > 0) {
+    if ((b.x - boss.x) ** 2 + (b.y - boss.y) ** 2 < (boss.r + BULLET.radius) ** 2) {
+      boss.stage = Math.max(0, boss.stage - 1);
+      boss.hitFlash = 9;
+      for (let i = 0; i < 8; i++) puff(s, rng, b.x, b.y, 'graphite');
+      b.life = 0;
+    }
+    return;
+  }
   // Crayon Worm: ANY crayon link is a weak point — a hit anywhere on the body chips its shared hp.
   if (boss.kind === BossKind.CrayonWorm) {
     for (const w of boss.worms) {
@@ -897,11 +908,16 @@ export const update = (game: Game, input: Input): void => {
   updateInkPools(s, game.rng);
 
   if (bossAliveBefore && s.boss && s.boss.dead) {
-    // boss just died: a flat boss ink reward + a boss kill tallied for stats + a single health
-    // pickup at the death point (capped on pickup; see updateHealthDrops).
+    // boss just died: a flat boss ink reward + a boss kill tallied for stats. THE MONUMENT (the
+    // Altar's angel) drops a pencil piece (a snapped-pencil half — a run-scoped KEY) and NO heal;
+    // every other boss drops a single health pickup at its death point (capped on pickup).
     s.bossKillsByFloor[s.floor] = (s.bossKillsByFloor[s.floor] ?? 0) + 1;
     s.inkCollected += BOSS_INK_VALUE;
-    s.healthDrops.push({ x: s.boss.x, y: s.boss.y });
+    if (s.boss.kind === BossKind.Monument) {
+      s.pencilPieces = Math.min(2, s.pencilPieces + 1); // two Altars → two pieces → the full pencil
+    } else {
+      s.healthDrops.push({ x: s.boss.x, y: s.boss.y });
+    }
   }
 
   updateHealthDrops(s);
