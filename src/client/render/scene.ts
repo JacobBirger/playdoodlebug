@@ -5,8 +5,9 @@
 import { PALETTE } from '../../shared/palette';
 import type { GameState } from '../../shared/sim/types';
 import type { Boil } from './doodle';
-import { wcircle, wrect } from './doodle';
+import { wcircle, wline, wrect } from './doodle';
 import { Phase, PenId, RoomKind } from '../../shared/sim/types';
+import { exitLeadsToCover, hasFullPencil } from '../../shared/sim/state';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
 import { drawFoe, drawTank, drawTankAmmo, drawTankFuel } from './tank';
@@ -67,20 +68,51 @@ export const renderScene = (
 
   // exit tear
   if (s.exit) {
+    const toCover = exitLeadsToCover(s);
+    const sealed = toCover && !hasFullPencil(s); // the Cover tear is locked without the full pencil
     ctx.save();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 2.5;
-    const pulse = 1 + Math.sin(b.frame * 0.12) * 0.12;
-    ctx.fillStyle = 'rgba(20,25,50,.10)';
-    ctx.beginPath();
-    ctx.arc(s.exit.x, s.exit.y, s.exit.r * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    wcircle(ctx, b, s.exit.x, s.exit.y, s.exit.r * pulse, 3.5);
-    ctx.fillStyle = PALETTE.ink;
-    ctx.font = '14px "Patrick Hand"';
-    ctx.textAlign = 'center';
-    ctx.fillText('tear →', s.exit.x, s.exit.y - s.exit.r - 6);
-    ctx.textAlign = 'left';
+    if (sealed) {
+      // a TAPED-OVER tear: no pulse, masking-tape strips crossing it — a clear "you're missing
+      // something" state. The player can't pass (advanceRoom keeps them at Won instead).
+      ctx.fillStyle = 'rgba(20,25,50,.08)';
+      ctx.beginPath();
+      ctx.arc(s.exit.x, s.exit.y, s.exit.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 2;
+      wcircle(ctx, b, s.exit.x, s.exit.y, s.exit.r, 3);
+      ctx.strokeStyle = PALETTE.tape;
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      for (const d of [-1, 1]) {
+        wline(ctx, b, s.exit.x - s.exit.r, s.exit.y + d * 6, s.exit.x + s.exit.r, s.exit.y - d * 6, 2);
+      }
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = PALETTE.ink;
+      ctx.font = '13px "Patrick Hand"';
+      ctx.textAlign = 'center';
+      ctx.fillText('the cover — sealed', s.exit.x, s.exit.y - s.exit.r - 8);
+      ctx.fillStyle = PALETTE.graphite;
+      ctx.font = '11px "Patrick Hand"';
+      ctx.fillText('you need the whole pencil', s.exit.x, s.exit.y + s.exit.r + 16);
+      ctx.textAlign = 'left';
+    } else {
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 2.5;
+      const pulse = 1 + Math.sin(b.frame * 0.12) * 0.12;
+      // the Cover tear glows margin-red (a tear to the FRONT COVER), a plain tear is ink.
+      ctx.fillStyle = toCover ? 'rgba(210,80,62,.16)' : 'rgba(20,25,50,.10)';
+      ctx.beginPath();
+      ctx.arc(s.exit.x, s.exit.y, s.exit.r * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = toCover ? PALETTE.margin : PALETTE.ink;
+      wcircle(ctx, b, s.exit.x, s.exit.y, s.exit.r * pulse, 3.5);
+      ctx.fillStyle = PALETTE.ink;
+      ctx.font = '14px "Patrick Hand"';
+      ctx.textAlign = 'center';
+      ctx.fillText(toCover ? 'to the cover →' : 'tear →', s.exit.x, s.exit.y - s.exit.r - 6);
+      ctx.textAlign = 'left';
+    }
     ctx.restore();
   }
 

@@ -69,6 +69,32 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
     ctx.globalAlpha = 1;
   }
 
+  // ENDGAME — LAMINATION: over-cap glossy taped layers granted on entering The Cover. Drawn as extra
+  // pips AFTER the armour cap (this is how above-cap hp shows). Glossy sheen + tape corners set them
+  // apart from the ink armour pips; they pop first (decrement before hp).
+  if (p.lamination > 0) {
+    for (let i = 0; i < p.lamination; i++) {
+      ctx.save();
+      ctx.translate(86 + (PLAYER.startHp + i) * 26, 19);
+      // laminated sheet: paper fill + a bright sheen stroke + tape at two corners (glossy "above-cap")
+      ctx.fillStyle = PALETTE.paper;
+      ctx.fillRect(-8, -6, 16, 12);
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.4;
+      wrect(ctx, b, -8, -6, 16, 12, 1);
+      ctx.strokeStyle = PALETTE.tape;
+      ctx.lineWidth = 3;
+      wline(ctx, b, -8, -6, -3, -6, 0.8); // tape strips at the top corners
+      wline(ctx, b, 3, 6, 8, 6, 0.8);
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 1.4;
+      wline(ctx, b, -6, 4, 6, -4, 0.6); // diagonal gloss sheen
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+  }
+
   // ENDGAME — the pencil key: two snapped-pencil halves assembled at the two Altars. Drawn to the
   // right of the armour row once you hold ≥1 piece; at 2 the halves meet into a whole pencil (the
   // key that unlocks The Cover). Pure key — no combat readout.

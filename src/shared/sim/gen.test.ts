@@ -4,6 +4,8 @@ import { RoomKind } from './types';
 
 /** Floors that carry an Altar after their boss (ENDGAME): after Boss 1 (floor 0) & Boss 3 (floor 2). */
 const ALTAR_FLOORS = new Set([0, 2]);
+/** The last floor carries the secret Cover room after Boss 4. */
+const COVER_FLOOR = FLOOR_COUNT - 1;
 
 describe('dungeon generation', () => {
   it('same seed => byte-identical dungeon (the Daily Doodle promise)', () => {
@@ -43,16 +45,28 @@ describe('dungeon generation', () => {
     }
   });
 
-  it('the Boss gates each page (last room on plain floors; just before the Altar on 0 & 2)', () => {
+  it('the Boss gates each page (Altar follows on 0 & 2; the Cover follows Boss 4 on the last floor)', () => {
     const d = generateDungeon(123);
     d.floors.forEach((floor, i) => {
-      if (ALTAR_FLOORS.has(i)) {
+      if (i === COVER_FLOOR) {
+        // the secret Cover room is the last room; Boss 4 is right before it (and is the last boss)
+        expect(floor.rooms[floor.rooms.length - 1]!.kind).toBe(RoomKind.Cover);
+        expect(floor.rooms[floor.rooms.length - 2]!.kind).toBe(RoomKind.Boss);
+      } else if (ALTAR_FLOORS.has(i)) {
         // the Altar follows the boss, so the boss is the second-to-last room and the Altar is last
         expect(floor.rooms[floor.rooms.length - 1]!.kind).toBe(RoomKind.Altar);
         expect(floor.rooms[floor.rooms.length - 2]!.kind).toBe(RoomKind.Boss);
       } else {
         expect(floor.rooms[floor.rooms.length - 1]!.kind).toBe(RoomKind.Boss);
       }
+    });
+  });
+
+  it('exactly one Cover room exists, on the last floor only', () => {
+    const d = generateDungeon(55);
+    d.floors.forEach((floor, i) => {
+      const cover = floor.rooms.filter((r) => r.kind === RoomKind.Cover).length;
+      expect(cover).toBe(i === COVER_FLOOR ? 1 : 0);
     });
   });
 

@@ -267,6 +267,39 @@ Phase-2 scope note: the full pencil (2 pieces) is assembled but does nothing yet
 The Cover (Phase 3). Order-emergence works: you can take Press Harder before waking the Monument
 (faster fight, but you fight down a heart from the Pact cost) — nothing gates or hints it.
 
+## Phase 3 — DONE (the Cover gate + entry)
+
+Structure locked: `RoomKind.Cover` (5) is appended to the LAST floor (3) after Boss 4. It's reachable
+ONLY through the post-Boss-4 tear, which opens only with the full pencil. Depth math (`5/7/9/11`) and
+the normal `Won` ending are preserved — the Cover is a bonus room, not a 5th page.
+
+Implemented:
+- **Gate** (`gen.ts` + `state.ts`): floor 3 gets a trailing Cover room. `advanceRoom` intercepts:
+  leaving Boss 4, if the next room is the Cover and `!hasFullPencil` ⇒ `Phase.Won` (skip it); with the
+  pencil ⇒ step into the Cover. Clearing the Cover itself ⇒ `Won`. Helpers `hasFullPencil`,
+  `PENCIL_COMPLETE`, `exitLeadsToCover` exported for render/tests.
+- **Lamination** (`types.ts`/`constants.ts`/`world.ts`): `player.lamination` (0 outside the Cover),
+  `LAMINATION_LAYERS = 3`. New single damage entry point **`hurtPlayer(p)`** in `world.ts` — pops a
+  lamination layer BEFORE hp, then sets i-frames. ALL 9 player-damage sites (margin, fire, staples,
+  foe bullets, contact foes, Blot ring, worm contact, generic boss contact) routed through it, so
+  over-cap absorption is uniform and can't be missed. (`PLAYER` import dropped from boss.ts as a
+  result.)
+- **Cover entry** (`state.ts` `loadCurrentRoom`): a `RoomKind.Cover` branch sets `reachedCover = true`
+  (sim-derived → the server re-sim reproduces it; the Phase-5 badge's trust anchor) and grants
+  `lamination = LAMINATION_LAYERS` over cap. The Student isn't built yet (Phase 4), so the Cover is an
+  empty arena that clears on entry — the run completes through it end-to-end.
+- **Render**: the post-Boss-4 tear draws as the **Cover tear** — margin-red & pulsing ("to the
+  cover →") with the pencil, or **taped-over/sealed** ("the cover — sealed / you need the whole
+  pencil") without it (`scene.ts`, via `exitLeadsToCover`/`hasFullPencil`). Lamination shows as glossy
+  taped pips appended AFTER the 5-pip armour cap in `drawHUD` — the over-cap representation.
+- **Tests**: `cover.test.ts` — tear leads to Cover & sealed without pencil; Boss 4 → Won without the
+  pencil; Boss 4 → Cover (+ `reachedCover`) with it; +3 lamination on entry; lamination absorbs before
+  hp and pops first; per-run reset. `gen.test.ts` updated for the Cover room. Gate green: type-check,
+  eslint, **204** tests, build.
+
+Phase-3 scope note: the Cover currently has no boss — Phase 4 spawns THE STUDENT here (bullet-hell).
+`reachedCover` is set but not yet persisted as a badge (Phase 5, server-validated via the re-sim).
+
 ## Ambiguities to resolve while building
 - **Where the Altar lives in the dungeon:** simplest deterministic placement = a dedicated
   `RoomKind.Altar` room appended right after the boss room on floors 0 and 2 (so it loads on clearing

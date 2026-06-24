@@ -91,6 +91,12 @@ const buildFloor = (rng: Rng, surface: number, enemyRooms: number, floor: number
       pactOffers: rollPactOffers(rng),
     });
   }
+  // ENDGAME: the LAST page (floor 3) carries the secret Cover room after Boss 4. It's reachable ONLY
+  // through the Cover tear, which opens only with the full pencil — without it the run ends at Won
+  // after the boss (advanceRoom skips this room). See state.ts advanceRoom / updateExit.
+  if (floor === FLOOR_COUNT - 1) {
+    rooms.push({ kind: RoomKind.Cover, seed: rng.int(0xffffffff) >>> 0 });
+  }
   return { surface, rooms };
 };
 

@@ -108,6 +108,9 @@ export type Player = {
   /** this-frame movement (px/frame) — measured each tick; smart foes use it to LEAD their shots */
   pvx: number;
   pvy: number;
+  /** ENDGAME: over-cap "lamination" layers (glossy taped-on sheets), granted on entering The Cover.
+   *  Absorbs hits BEFORE hp (so it exceeds the normal HP cap) and pops first. 0 outside the Cover. */
+  lamination: number;
 };
 
 /** Enemy archetypes (design §8). All grunts are one-hit; threat is numbers/patterns. */
@@ -311,6 +314,8 @@ export const RoomKind = {
   Boss: 2, // floor gate (placeholder bosses in Phase 2, real in Phase 3)
   Item: 3, // INFINITE NOTEBOOK reward room: heal / new gun / stat-up (after each boss)
   Altar: 4, // ENDGAME: a page-corner after bosses 1 & 3 — the Red-Pen Pact + the Monument
+  Cover: 5, // ENDGAME: the secret true-final room — the notebook's front cover (The Student). Reached
+  //           only through the Cover tear, which opens only with the full pencil. See gen/state.
 } as const;
 export type RoomKindId = (typeof RoomKind)[keyof typeof RoomKind];
 
@@ -470,6 +475,9 @@ export type GameState = {
   /** ENDGAME: snapped-pencil halves assembled (0..2). At 2 the player "holds the pencil" — a pure
    *  key that unlocks The Cover. Grants NO combat power. Run-scoped (never persisted). */
   pencilPieces: number;
+  /** ENDGAME: true once the player has ENTERED The Cover this run (set on Cover room load). Sim-derived
+   *  so the server re-sim reproduces it — the trust anchor for the "reached The Cover" badge (Phase 5). */
+  reachedCover: boolean;
   /** when a 4th pen is being taken while already holding 3, the incoming pen awaiting a "drop which?"
    * pick; the Barracks then shows the held pens and the next pick chooses the slot to replace. */
   pendingPen: PenId | null;

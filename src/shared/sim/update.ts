@@ -44,7 +44,7 @@ import {
   reloadFrames,
   usesMagazine,
 } from './constants';
-import { buildRoom, cardKey, cellAt, hitCard, moveCircle, setCell, solidAt } from './world';
+import { buildRoom, cardKey, cellAt, hitCard, hurtPlayer, moveCircle, setCell, solidAt } from './world';
 import { spawnFoes, floorBudget, stepFoe, makeFoe } from './foes';
 import { stepBoss, damageBoss, bossVulnerable, damageWorm } from './boss';
 import { makeRng, type Rng } from './rng';
@@ -269,16 +269,14 @@ const applyTerrainToPlayer = (s: GameState, rng: Rng): void => {
   const c = cellAt(s, Math.floor(p.x / s.cell), Math.floor(p.y / s.cell));
   if (c === Cell.Glue) p.glue = PLAYER.glueFrames;
   if (c === Cell.Staples && p.inv <= 0) {
-    p.hp--;
-    p.inv = PLAYER.invFrames;
+    hurtPlayer(p);
     for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'ink');
   }
   // the electrified red margin rule is a live hazard rail on the ruled-notebook page (surface 1)
   if (s.surface === MARGIN_SURFACE && p.inv <= 0) {
     const marginX = MARGIN_CELLS * s.cell;
     if (Math.abs(p.x - marginX) < p.r + MARGIN_HALF_WIDTH) {
-      p.hp--;
-      p.inv = PLAYER.invFrames;
+      hurtPlayer(p);
       for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'scorch');
     }
   }
@@ -619,8 +617,7 @@ const updateFire = (s: GameState): void => {
     cellAt(s, Math.floor(x / s.cell), Math.floor(y / s.cell)) === Cell.Fire;
   const p = s.player;
   if (p.hp > 0 && p.inv <= 0 && burns(p.x, p.y)) {
-    p.hp--;
-    p.inv = PLAYER.invFrames;
+    hurtPlayer(p);
   }
   for (const f of s.foes) {
     if (!f.dead && !foeInvulnerable(f) && burns(f.x, f.y)) f.dead = true;
@@ -653,8 +650,7 @@ const updateFoes = (s: GameState, rng: Rng): void => {
       (kamikaze || CONTACT_FOES.has(f.kind)) &&
       (f.x - p.x) ** 2 + (f.y - p.y) ** 2 < (f.r + p.r) ** 2
     ) {
-      p.hp--;
-      p.inv = PLAYER.invFrames;
+      hurtPlayer(p);
       for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'ink');
       if (kamikaze) f.dead = true; // the doodlebug detonates on impact; the plane crumples too
     }
@@ -718,8 +714,7 @@ const updateFoeBullets = (s: GameState, rng: Rng): void => {
       const dx = b.x - p.x;
       const dy = b.y - p.y;
       if (dx * dx + dy * dy < p.r * p.r) {
-        p.hp--;
-        p.inv = PLAYER.invFrames;
+        hurtPlayer(p);
         b.life = 0;
         for (let i = 0; i < 10; i++) puff(s, rng, p.x, p.y, 'ink');
       }

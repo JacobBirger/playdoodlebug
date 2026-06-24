@@ -23,6 +23,7 @@ import {
   FLOOR_INTRO_FRAMES,
   PENCIL_CLIP_BASE,
   PACT,
+  LAMINATION_LAYERS,
   SCORCH,
   clipSize,
   usesMagazine,
@@ -65,6 +66,7 @@ const freshPlayer = (cell: number, cols: number, rows: number) => ({
   fuelLock: false,
   pvx: 0,
   pvy: 0,
+  lamination: 0, // over-cap layers; only ever set on entering The Cover
 });
 
 const OFFERABLE_PENS: readonly PenId[] = [PenId.Scorch, PenId.InkBlot, PenId.Eraser, PenId.Laser];
@@ -183,6 +185,20 @@ export const loadCurrentRoom = (game: Game): void => {
     s.player.y = (s.rows - 2.5) * s.cell;
     clearPocket(s, s.player.x, s.player.y, 1);
     s.phase = Phase.Playing;
+  } else if (plan.kind === RoomKind.Cover) {
+    // ENDGAME: THE COVER — the secret true-final room (entered only with the full pencil; the gate
+    // lives in advanceRoom). On entry the player is LAMINATED: +LAMINATION_LAYERS over-cap layers,
+    // regardless of current/max hp (the only place hp representation exceeds the cap). Mark
+    // reachedCover (sim-derived → the server re-sim reproduces it; the badge's trust anchor).
+    s.reachedCover = true;
+    s.player.lamination = LAMINATION_LAYERS;
+    s.foes = [];
+    // Phase 4 spawns THE STUDENT here (a bullet-hell boss). For now the Cover is an (empty) arena that
+    // clears on entry, so the run can complete through it end-to-end.
+    s.player.x = (s.cols / 2) * s.cell;
+    s.player.y = (s.rows - 2.5) * s.cell;
+    clearPocket(s, s.player.x, s.player.y, 1);
+    s.phase = Phase.Playing;
   } else if (plan.kind === RoomKind.Boss) {
     // INFINITE bosses are drawn from any area; Daily bosses key off the current floor.
     spawnBoss(s, plan.bossFloor ?? s.floor, game.rng, plan.difficulty ?? 0);
@@ -278,6 +294,7 @@ export const createGame = (
     pactsTaken: 0,
     pressHarderOffered: false,
     pencilPieces: 0,
+    reachedCover: false,
     pendingPen: null,
     laser: null,
     depth: 0,
@@ -292,12 +309,36 @@ export const createGame = (
   return game;
 };
 
+/** The full pencil (both Altar Monuments cleared) is the key that opens the Cover tear. */
+export const PENCIL_COMPLETE = 2;
+export const hasFullPencil = (s: GameState): boolean => s.pencilPieces >= PENCIL_COMPLETE;
+
+/** Does the current room's exit lead to The Cover? (i.e. the NEXT room is the Cover — the post-Boss-4
+ *  tear.) The renderer reads this to draw the Cover tear open (with the pencil) or sealed (without). */
+export const exitLeadsToCover = (s: GameState): boolean =>
+  s.dungeon.floors[s.floor]?.rooms[s.roomIndex + 1]?.kind === RoomKind.Cover;
+
 /** Advance the cursor to the next room / floor, or (Daily) declare the run won. */
 export const advanceRoom = (game: Game): void => {
   const s = game.state;
   const floor = s.dungeon.floors[s.floor]!;
   const prevKind = floor.rooms[s.roomIndex]!.kind;
   if (prevKind === RoomKind.Enemy) s.depth++;
+
+  // ENDGAME: the Cover tear (after Boss 4) opens ONLY with the full pencil. If the next room is the
+  // Cover and the player doesn't hold the pencil, the run ends at the normal Won instead of entering
+  // it — the tear was rendered sealed/locked. (Clearing the Cover itself also ends the run as Won.)
+  const next = floor.rooms[s.roomIndex + 1];
+  if (next?.kind === RoomKind.Cover && !hasFullPencil(s)) {
+    s.phase = Phase.Won;
+    return;
+  }
+  if (prevKind === RoomKind.Cover) {
+    // beat The Student — the secret true ending. (Win flagged; Phase 4 builds the fight, Phase 5 the
+    // score/badge. reachedCover lives on the run state, set on entry — see loadCurrentRoom.)
+    s.phase = Phase.Won;
+    return;
+  }
 
   if (s.roomIndex + 1 < floor.rooms.length) {
     s.roomIndex++;
@@ -410,6 +451,7 @@ export const restart = (game: Game): void => {
   s.pactsTaken = 0;
   s.pressHarderOffered = false;
   s.pencilPieces = 0;
+  s.reachedCover = false;
   // INFINITE: drop the appended sections and regenerate section 0, so a restart is a clean run.
   if (s.mode === Mode.Infinite) {
     s.dungeon = { seed: s.seed, floors: [buildInfiniteSection((s.seed ^ 0x9e3779b1) >>> 0, 0)] };

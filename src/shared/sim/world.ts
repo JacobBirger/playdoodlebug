@@ -4,8 +4,20 @@
  * its own terrain flavour.
  */
 import type { Rng } from './rng';
-import { Cell, RoomKind, isSolidCell, type CellId, type GameState } from './types';
-import { CELL, CARD_HP } from './constants';
+import { Cell, RoomKind, isSolidCell, type CellId, type GameState, type Player } from './types';
+import { CELL, CARD_HP, PLAYER } from './constants';
+
+/**
+ * Apply one point of damage to the player and grant i-frames — the single entry point for ALL player
+ * damage (margin, fire, bullets, contact, boss bodies). ENDGAME: over-cap "lamination" layers absorb
+ * the hit FIRST (popping a glossy taped sheet), so hp is only lost once lamination is spent. Callers
+ * still gate on `p.inv <= 0` (i-frames) before calling, exactly as before.
+ */
+export const hurtPlayer = (p: Player): void => {
+  if (p.lamination > 0) p.lamination--;
+  else p.hp--;
+  p.inv = PLAYER.invFrames;
+};
 
 /** Cell at grid coords; out-of-bounds reads as Tape (solid border) like the demo. */
 export const cellAt = (s: GameState, cx: number, cy: number): CellId => {

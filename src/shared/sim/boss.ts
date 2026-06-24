@@ -9,7 +9,7 @@
  *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
  */
 import type { Rng } from './rng';
-import { BOSS_BASE_HP, PLAYER, WORM, THREE_RS, DICE_TOWER, MONUMENT, foeBaseHp } from './constants';
+import { BOSS_BASE_HP, WORM, THREE_RS, DICE_TOWER, MONUMENT, foeBaseHp } from './constants';
 import {
   Boss,
   BossKind,
@@ -21,7 +21,7 @@ import {
   type Foe,
   type WormBody,
 } from './types';
-import { setCell, cellAt, solidAt } from './world';
+import { setCell, cellAt, solidAt, hurtPlayer } from './world';
 
 /** Crayon barrel colours for THE CRAYON WORM — PALETTE keys cycled along a body so it reads as a
  * box of crayons. Only existing palette colours (the Aesthetic Contract) are used. */
@@ -275,8 +275,7 @@ const stepBlot = (s: GameState, boss: Boss): void => {
   // a short grace beyond i-frames so a quick clip back inside is survivable.
   const p = s.player;
   if (p.inv <= 0 && Math.hypot(p.x - boss.x, p.y - boss.y) > boss.field) {
-    p.hp--;
-    p.inv = PLAYER.invFrames;
+    hurtPlayer(p);
   }
   boss.fire--;
   if (boss.fire <= 0) {
@@ -502,8 +501,7 @@ const stepWormBody = (s: GameState, w: WormBody, rng: Rng): void => {
   if (p.hp > 0 && p.inv <= 0) {
     for (const seg of w.segs) {
       if (Math.hypot(p.x - seg.x, p.y - seg.y) < WORM.segR + p.r) {
-        p.hp--;
-        p.inv = PLAYER.invFrames;
+        hurtPlayer(p);
         break;
       }
     }
@@ -625,7 +623,6 @@ export const stepBoss = (s: GameState, rng: Rng): void => {
     p.inv <= 0 &&
     Math.hypot(p.x - boss.x, p.y - boss.y) < boss.r + p.r
   ) {
-    p.hp--;
-    p.inv = PLAYER.invFrames;
+    hurtPlayer(p);
   }
 };

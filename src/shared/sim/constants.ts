@@ -571,6 +571,14 @@ export const INK = {
   scatterDrag: 0.86,
 } as const;
 
+/**
+ * ENDGAME — THE COVER's lamination: on entry the player is auto-granted this many OVER-CAP layers
+ * (glossy taped-on sheets), regardless of current/max hp. They absorb hits before hp and pop first —
+ * this is the ONLY place hp representation exceeds PLAYER.startHp. The normal post-boss heal still
+ * respects the cap (owner confirm #3).
+ */
+export const LAMINATION_LAYERS = 3;
+
 /** Frames the "new page" transition card lingers when entering a floor (~2.3s at 60Hz). */
 export const FLOOR_INTRO_FRAMES = 140;
 
