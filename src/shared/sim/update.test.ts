@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGame } from './state';
 import { update } from './update';
 import { emptyInput, Phase, type Input } from './types';
+import { PLAYER } from './constants';
 import { makeRng } from './rng';
 
 const SEED = 0xc0ffee;
@@ -110,7 +111,7 @@ describe('update() invariants', () => {
     expect(game.state.floor).toBe(0);
     expect(game.state.roomIndex).toBe(0);
     expect(game.state.depth).toBe(0);
-    expect(game.state.player.hp).toBe(3);
+    expect(game.state.player.hp).toBe(PLAYER.startHp);
   });
 
   it('reaching the last room of the last floor wins the run', () => {

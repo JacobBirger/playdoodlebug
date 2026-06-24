@@ -35,6 +35,13 @@ const TILE_LABEL: Record<number, string> = {
   [Tile.EnemyPlane]: 'paper plane',
   [Tile.EnemySpitwad]: 'spitwad',
   [Tile.EnemyRedTank]: 'red tank',
+  [Tile.EnemyCrumple]: 'crumple',
+  [Tile.EnemyInkling]: 'inkling',
+  [Tile.EnemyPaperClip]: 'paper clip',
+  [Tile.EnemyDoodleSprout]: 'doodle sprout',
+  [Tile.EnemyStapleGun]: 'staple gun',
+  [Tile.EnemySmudgeWraith]: 'smudge wraith',
+  [Tile.EnemyGlobMother]: 'glob mother',
 };
 const TILE_FILL: Record<number, string> = {
   [Tile.Empty]: 'transparent',
@@ -49,6 +56,13 @@ const TILE_FILL: Record<number, string> = {
   [Tile.EnemyPlane]: '#46603a',
   [Tile.EnemySpitwad]: '#46603a',
   [Tile.EnemyRedTank]: '#8c1d2c',
+  [Tile.EnemyCrumple]: '#e9e4d2', // crumpled paper
+  [Tile.EnemyInkling]: '#1f2a52', // ink navy
+  [Tile.EnemyPaperClip]: '#5a5a5a', // graphite wire
+  [Tile.EnemyDoodleSprout]: '#46603a', // green blob
+  [Tile.EnemyStapleGun]: '#5a5a5a', // grey machine
+  [Tile.EnemySmudgeWraith]: 'rgba(90,90,90,0.6)', // smudge grey
+  [Tile.EnemyGlobMother]: '#1f2a52', // big ink glob
 };
 /** A short glyph drawn on enemy/tear tiles so they read apart in the grid. */
 const TILE_GLYPH: Record<number, string> = {
@@ -58,6 +72,13 @@ const TILE_GLYPH: Record<number, string> = {
   [Tile.EnemyPlane]: '➤',
   [Tile.EnemySpitwad]: '•',
   [Tile.EnemyRedTank]: '▮',
+  [Tile.EnemyCrumple]: '◎',
+  [Tile.EnemyInkling]: '◔',
+  [Tile.EnemyPaperClip]: '⌇',
+  [Tile.EnemyDoodleSprout]: '❀',
+  [Tile.EnemyStapleGun]: '⊟',
+  [Tile.EnemySmudgeWraith]: '☁',
+  [Tile.EnemyGlobMother]: '●',
 };
 
 export const RoomEditor = ({

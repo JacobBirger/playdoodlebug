@@ -4,7 +4,7 @@
  * Overlays (title, Barracks, crumpled, won) stay quiet and disciplined per the contract.
  */
 import { PALETTE } from '../../shared/palette';
-import { PENS } from '../../shared/sim/constants';
+import { PENS, PLAYER } from '../../shared/sim/constants';
 import { PenId, Stat, RoomKind, Mode, type GameState, type Offer } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wline, wrect } from './doodle';
@@ -41,7 +41,7 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '16px "Patrick Hand"';
   ctx.fillText('armour:', 12, 24);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < PLAYER.startHp; i++) {
     const on = i < p.hp;
     ctx.save();
     ctx.translate(86 + i * 26, 19);
@@ -126,11 +126,11 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
 };
 
 /**
- * Diegetic ink counter: a fountain-pen reservoir / inkwell that visibly fills as you absorb the run's
- * ink drops. The fill is the LIVE running kill-tally (`inkCollected`); the style multiplier is applied
- * at the results screen, so this is the honest "ink in the well so far", not the banked total.
+ * Diegetic ink counter: a fountain-pen reservoir / inkwell that fills as you earn ink. Each kill adds
+ * the enemy's difficulty value straight to `inkCollected` (no pellets to chase) — and that IS the
+ * banked total (nothing else is factored in), so the well shows exactly what you'll walk away with.
  */
-const INKWELL_FULL = 40; // drops that visually fill the well; it tops out and just shows the count
+const INKWELL_FULL = 60; // ink that visually fills the well; it tops out and just shows the count
 const drawInkwell = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState, w: number): void => {
   const bw = 26;
   const bh = 30;

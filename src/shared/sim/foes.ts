@@ -16,10 +16,13 @@ import {
   STAPLE_GUN,
   SMUDGE_WRAITH,
   GLOB_MOTHER,
+  FLOOR_DIFFICULTY,
+  INFINITE_DIFFICULTY_PER_SECTION,
   foeBaseHp,
+  foeValue,
 } from './constants';
 import { Cell, FoeKind, PenId, type Foe, type FoeKindId, type GameState } from './types';
-import { cellAt, moveCircle, solidAt } from './world';
+import { cellAt, cellCenter, moveCircle, setCell, solidAt } from './world';
 
 /** Which foe kinds are allowed to appear on a given floor (ramp in variety with depth). */
 const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
@@ -93,31 +96,174 @@ export const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe =>
   dead: false,
 });
 
-/** Number of foes for a room (ramps with absolute room depth, capped at 7 so it stays readable). */
-export const foeCount = (floor: number, roomIndex: number): number =>
-  Math.min(2 + floor + Math.floor(roomIndex / 3), 7);
+/**
+ * DAILY room DIFFICULTY BUDGET: a random target in the floor's band (FLOOR_DIFFICULTY). Room
+ * generation spends this budget on enemies (by FOE_VALUE), so a room's threat is balanced by the
+ * kinds it rolls — not a flat headcount. Deterministic via the passed rng.
+ */
+export const floorBudget = (floor: number, rng: Rng): number => {
+  const band = FLOOR_DIFFICULTY[Math.min(floor, FLOOR_DIFFICULTY.length - 1)]!;
+  const [lo, hi] = band;
+  return lo + rng.int(hi - lo + 1); // random point in [lo, hi]
+};
 
 /**
- * INFINITE NOTEBOOK foe count: like foeCount but escalating with the section index (every section
- * after a boss is harder) and with a higher cap so deep runs get genuinely swarmy. `section` is the
- * 0-based section number; `roomIndex` ramps the count within a section too.
+ * INFINITE NOTEBOOK budget: the Last Page band + a per-section ramp so deep runs keep escalating.
+ * `section` is the 0-based section number.
  */
-export const foeCountInfinite = (section: number, roomIndex: number): number =>
-  Math.min(3 + section * 2 + Math.floor(roomIndex / 3), 14);
+export const infiniteBudget = (section: number, rng: Rng): number => {
+  const [lo, hi] = FLOOR_DIFFICULTY[FLOOR_DIFFICULTY.length - 1]!; // Last Page band
+  const bump = section * INFINITE_DIFFICULTY_PER_SECTION;
+  return lo + bump + rng.int(hi - lo + 1);
+};
 
-/** Spawn foes for the current room: count by depth, kinds by floor. Deterministic. */
-export const spawnFoes = (s: GameState, rng: Rng, floor: number, n: number): void => {
-  const kinds = KINDS_BY_FLOOR[Math.min(floor, KINDS_BY_FLOOR.length - 1)]!;
-  const foes: Foe[] = [];
-  let tries = 0;
-  while (foes.length < n && tries < 500) {
-    tries++;
-    const x = (2 + rng.next() * (s.cols - 4)) * s.cell;
-    const y = (2 + rng.next() * (s.rows - 4)) * s.cell;
-    if (solidAt(s, x, y)) continue;
-    if (Math.hypot(x - s.player.x, y - s.player.y) < s.cell * 3) continue;
-    foes.push(makeFoe(rng.pick(kinds), x, y, rng));
+/**
+ * Placement ROLE for a foe kind — drives WHERE it spawns so a room reads as deliberate, not a random
+ * scatter:
+ *  - 'emplacement': stationary weapons (turrets, pop-out pins, the spawner nest) → anchored to corners
+ *    /edges/centre with a scrap of cover, like fortified positions.
+ *  - 'hider': ambushers that use cover (pop-out shooters, the timid blot, the smudge stalker) → placed
+ *    on/next to a smudge patch (created if needed) so they read as lurking.
+ *  - 'roamer': everything else → fills the open lanes, but in a couple of GROUPS (a patrol), not evenly
+ *    sprinkled across the whole page.
+ */
+type FoeRole = 'emplacement' | 'hider' | 'roamer';
+const foeRole = (kind: FoeKindId): FoeRole => {
+  switch (kind) {
+    case FoeKind.Spiral:
+    case FoeKind.StapleGun:
+    case FoeKind.Pushpin:
+    case FoeKind.DoodleSprout:
+      return 'emplacement';
+    case FoeKind.Spitwad:
+    case FoeKind.Inkling:
+    case FoeKind.SmudgeWraith:
+      return 'hider';
+    default:
+      return 'roamer';
   }
+};
+
+/** Deliberate anchor cells for emplacements, in priority order: the four corners, then edge mids. */
+const emplacementAnchors = (s: GameState): Array<[number, number]> => {
+  const { cols, rows } = s;
+  const m = 2; // inset from the tape border
+  return [
+    [m, m],
+    [cols - 1 - m, m],
+    [m, rows - 1 - m],
+    [cols - 1 - m, rows - 1 - m],
+    [Math.floor(cols / 2), m],
+    [Math.floor(cols / 2), rows - 1 - m],
+    [m, Math.floor(rows / 2)],
+    [cols - 1 - m, Math.floor(rows / 2)],
+  ];
+};
+
+/** A clear (non-solid, spawn-safe, off-player) cell near (gx,gy); searches outward. null if none. */
+const freeCellNear = (s: GameState, gx: number, gy: number, rng: Rng): [number, number] | null => {
+  for (let radius = 0; radius <= 4; radius++) {
+    // gather all ring cells at this radius, then pick deterministically so it isn't always the same dir
+    const ring: Array<[number, number]> = [];
+    for (let oy = -radius; oy <= radius; oy++) {
+      for (let ox = -radius; ox <= radius; ox++) {
+        if (Math.max(Math.abs(ox), Math.abs(oy)) !== radius) continue;
+        const x = gx + ox;
+        const y = gy + oy;
+        if (x < 1 || y < 1 || x >= s.cols - 1 || y >= s.rows - 1) continue;
+        const px = x * s.cell + s.cell / 2;
+        const py = y * s.cell + s.cell / 2;
+        if (solidAt(s, px, py)) continue;
+        if (Math.hypot(px - s.player.x, py - s.player.y) < s.cell * 3) continue;
+        ring.push([x, y]);
+      }
+    }
+    if (ring.length > 0) return ring[rng.int(ring.length)]!;
+  }
+  return null;
+};
+
+/**
+ * Spawn foes for the current room to roughly hit a DIFFICULTY `budget` (points), drawing kinds from
+ * the floor roster. The budget is filled like before, but each enemy is placed by its ROLE so the
+ * room reads as deliberate: stationary weapons anchor to corners/edges behind a scrap of cover,
+ * ambushers lurk in smudge patches, and roamers patrol the open lanes in a couple of groups.
+ * Deterministic via the passed rng. `floor` selects both the roster and the BLACK TANK gate.
+ */
+export const spawnFoes = (s: GameState, rng: Rng, floor: number, budget: number): void => {
+  const kinds = KINDS_BY_FLOOR[Math.min(floor, KINDS_BY_FLOOR.length - 1)]!;
+  const cheapest = Math.min(...kinds.map(foeValue));
+
+  // 1) pick the roster (kinds) the budget buys — placement comes after, so we can theme it.
+  const picks: FoeKindId[] = [];
+  let spent = 0;
+  let guard = 0;
+  while (budget - spent >= cheapest && picks.length < 16 && guard++ < 800) {
+    const affordable = kinds.filter((k) => foeValue(k) <= budget - spent);
+    const kind = rng.pick(affordable);
+    picks.push(kind);
+    spent += foeValue(kind);
+  }
+
+  // 2) pick a couple of "patrol" anchor points for the roamers so they cluster, not sprinkle.
+  const patrols: Array<{ x: number; y: number }> = [];
+  const patrolCount = 1 + rng.int(2); // 1–2 groups
+  for (let i = 0; i < patrolCount; i++) {
+    patrols.push({
+      x: (3 + rng.int(s.cols - 6)) * s.cell + s.cell / 2,
+      y: (2 + rng.int(s.rows - 4)) * s.cell + s.cell / 2,
+    });
+  }
+
+  const anchors = emplacementAnchors(s);
+  let anchorIdx = 0;
+  const foes: Foe[] = [];
+
+  // 3) place each pick by its role.
+  const placeAt = (kind: FoeKindId, px: number, py: number): void => {
+    foes.push(makeFoe(kind, px, py, rng));
+  };
+  // emplacements first (they claim the deliberate anchors), then hiders, then roamers.
+  const order = [...picks].sort((a, b) => roleRank(a) - roleRank(b));
+  for (const kind of order) {
+    const role = foeRole(kind);
+    if (role === 'emplacement') {
+      // claim the next anchor; lay a scrap of cardboard cover beside it so it reads as fortified.
+      const [agx, agy] = anchors[anchorIdx % anchors.length]!;
+      anchorIdx++;
+      const cell = freeCellNear(s, agx, agy, rng);
+      const [gx, gy] = cell ?? [agx, agy];
+      // a little cover behind the emplacement (toward the nearest wall), if the cell is open
+      const towardWallX = gx < s.cols / 2 ? -1 : 1;
+      const coverX = gx + towardWallX;
+      if (coverX > 0 && coverX < s.cols - 1 && cellAt(s, coverX, gy) === Cell.Empty) {
+        setCell(s, coverX, gy, Cell.Cardboard);
+      }
+      const c = cellCenter(s, gx, gy);
+      placeAt(kind, c.x, c.y);
+    } else if (role === 'hider') {
+      // lurk in/near a smudge patch — find existing smudge, else make one at a free cell.
+      const spot = freeSmudgeCell(s, rng) ?? freeCellNear(s, Math.floor(s.cols / 2), Math.floor(s.rows / 2), rng);
+      if (spot) {
+        const [gx, gy] = spot;
+        if (cellAt(s, gx, gy) === Cell.Empty) setCell(s, gx, gy, Cell.Smudge); // give it cover to hide in
+        const c = cellCenter(s, gx, gy);
+        placeAt(kind, c.x, c.y);
+      } else {
+        placeAt(kind, ...scatterPoint(s, rng));
+      }
+    } else {
+      // roamer: cluster near a patrol anchor (with jitter) so groups read as a squad on patrol.
+      const anchor = patrols[rng.int(patrols.length)]!;
+      let px = anchor.x + (rng.next() - 0.5) * s.cell * 3;
+      let py = anchor.y + (rng.next() - 0.5) * s.cell * 3;
+      if (solidAt(s, px, py) || Math.hypot(px - s.player.x, py - s.player.y) < s.cell * 3) {
+        [px, py] = scatterPoint(s, rng);
+      }
+      placeAt(kind, px, py);
+    }
+  }
+
   // BLACK TANK: last area only, at most ONE per room. It's not in the random kind pool (that could
   // roll several); instead we deterministically convert a single spawned foe with a fixed chance.
   if (floor === BLACK_TANK.floor && foes.length > 0 && rng.next() < BLACK_TANK.spawnChance) {
@@ -125,6 +271,39 @@ export const spawnFoes = (s: GameState, rng: Rng, floor: number, n: number): voi
     foes[idx] = makeFoe(FoeKind.BlackTank, foes[idx]!.x, foes[idx]!.y, rng);
   }
   s.foes = foes;
+};
+
+/** Sort key so emplacements are placed first (claim anchors), then hiders, then roamers. */
+const roleRank = (kind: FoeKindId): number => {
+  const r = foeRole(kind);
+  return r === 'emplacement' ? 0 : r === 'hider' ? 1 : 2;
+};
+
+/** A random open, off-player point in the room (the old scatter behaviour — a safe fallback). */
+const scatterPoint = (s: GameState, rng: Rng): [number, number] => {
+  for (let i = 0; i < 60; i++) {
+    const x = (2 + rng.next() * (s.cols - 4)) * s.cell;
+    const y = (2 + rng.next() * (s.rows - 4)) * s.cell;
+    if (solidAt(s, x, y)) continue;
+    if (Math.hypot(x - s.player.x, y - s.player.y) < s.cell * 3) continue;
+    return [x, y];
+  }
+  return [s.player.x + s.cell * 3, s.player.y];
+};
+
+/** A free cell that already holds smudge (an existing hiding spot), or null if none yet. */
+const freeSmudgeCell = (s: GameState, rng: Rng): [number, number] | null => {
+  const spots: Array<[number, number]> = [];
+  for (let y = 1; y < s.rows - 1; y++) {
+    for (let x = 1; x < s.cols - 1; x++) {
+      if (cellAt(s, x, y) !== Cell.Smudge) continue;
+      const px = x * s.cell + s.cell / 2;
+      const py = y * s.cell + s.cell / 2;
+      if (Math.hypot(px - s.player.x, py - s.player.y) < s.cell * 3) continue;
+      spots.push([x, y]);
+    }
+  }
+  return spots.length > 0 ? spots[rng.int(spots.length)]! : null;
 };
 
 /** Move a flyer freely (ignoring walls — it's airborne), clamped inside the page border. */
@@ -432,12 +611,24 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
           0
         );
         if (liveScribbles < SPROUT.maxChildren) {
-          // bud a scribble just beside the sprout; defer the actual add to the spawn queue
-          const a = rng.range(0, Math.PI * 2);
-          s.spawnQueue.push(
-            makeFoe(FoeKind.Scribble, f.x + Math.cos(a) * s.cell, f.y + Math.sin(a) * s.cell, rng)
-          );
-          f.fire = SPROUT.budMin + rng.range(0, SPROUT.budRange);
+          // bud a scribble just beside the sprout — but only into OPEN floor. Probe several angles so
+          // a child never spawns inside a wall (where it'd be stuck & unhittable, softlocking the room).
+          let spot: { x: number; y: number } | null = null;
+          for (let i = 0; i < 8; i++) {
+            const a = rng.range(0, Math.PI * 2);
+            const bx = f.x + Math.cos(a) * s.cell;
+            const by = f.y + Math.sin(a) * s.cell;
+            if (!solidAt(s, bx, by)) {
+              spot = { x: bx, y: by };
+              break;
+            }
+          }
+          if (spot) {
+            s.spawnQueue.push(makeFoe(FoeKind.Scribble, spot.x, spot.y, rng));
+            f.fire = SPROUT.budMin + rng.range(0, SPROUT.budRange);
+          } else {
+            f.fire = 20; // fully walled in this tick — try again shortly
+          }
         } else {
           f.fire = 30; // budget full — recheck soon
         }
@@ -463,8 +654,14 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
     }
     case FoeKind.SmudgeWraith: {
       // stalker: drifts toward the player; invulnerable while standing on a smudge cell (melts into
-      // the pencil shading). The shield is read by foeInvulnerable in update.ts.
+      // the pencil shading). The shield is read by foeInvulnerable in update.ts. It also smears its
+      // OWN smudges onto bare floor at random, growing the cover it can hide in.
       f.shielded = onSmudge(s, f.x, f.y);
+      const gx = Math.floor(f.x / s.cell);
+      const gy = Math.floor(f.y / s.cell);
+      if (rng.next() < SMUDGE_WRAITH.smudgeChance && cellAt(s, gx, gy) === Cell.Empty) {
+        setCell(s, gx, gy, Cell.Smudge);
+      }
       moveCircle(
         s,
         f,

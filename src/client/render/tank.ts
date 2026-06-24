@@ -472,20 +472,29 @@ export const drawFoe = (
       break;
     }
     case FoeKind.PaperClip: {
-      // a bent-wire paper clip: two nested rounded loops of graphite wire. Skitters about harmlessly.
+      // a bent-wire paper clip: the classic elongated double-bend of a real clip — a long outer loop
+      // and a nested inner loop, both rounded at the ends. Larger & longer so it reads clearly.
       ctx.strokeStyle = PALETTE.graphite;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 3;
       ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const L = 20; // half-length of the clip (it's drawn rotated to f.ang, so "long" = along x)
+      // OUTER loop: a long U that wraps around the right end
       ctx.beginPath();
-      ctx.moveTo(-9, -5);
-      ctx.lineTo(7, -5);
-      ctx.arc(7, 0, 5, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(-5, 5);
-      ctx.moveTo(-5, 5);
-      ctx.lineTo(-5, -2);
-      ctx.arc(-5, -2, 3, Math.PI / 2, -Math.PI / 2, true);
+      ctx.moveTo(-L, -7);
+      ctx.lineTo(L - 7, -7);
+      ctx.arc(L - 7, 0, 7, -Math.PI / 2, Math.PI / 2); // rounded right end
+      ctx.lineTo(-L + 4, 7);
+      ctx.stroke();
+      // INNER loop: a shorter U nested inside, wrapping the LEFT end (the signature clip bend)
+      ctx.beginPath();
+      ctx.moveTo(L - 6, 3.5);
+      ctx.lineTo(-L + 8, 3.5);
+      ctx.arc(-L + 8, 0, 3.5, Math.PI / 2, -Math.PI / 2, true); // rounded left end
+      ctx.lineTo(L - 6, -3.5);
       ctx.stroke();
       ctx.lineCap = 'butt';
+      ctx.lineJoin = 'miter';
       break;
     }
     case FoeKind.DoodleSprout: {
@@ -528,12 +537,13 @@ export const drawFoe = (
       ctx.globalAlpha = f.shielded ? 0.35 : 0.9;
       ctx.fillStyle = PALETTE.graphite;
       ctx.beginPath();
-      const wl = 10;
+      const wl = 16;
       for (let i = 0; i <= wl; i++) {
         const a = (i / wl) * Math.PI * 2;
-        const rr = 12 + Math.sin(a * 2 + f.phase) * 3;
+        // nearly round, with only a faint wobble so it reads as a soft smudge orb (not a lumpy blob)
+        const rr = 13 + Math.sin(a * 3 + f.phase) * 1.2;
         const px = Math.cos(a) * rr;
-        const py = Math.sin(a) * rr * 0.85;
+        const py = Math.sin(a) * rr;
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }

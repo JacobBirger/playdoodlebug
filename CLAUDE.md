@@ -10,12 +10,24 @@ DOODLEBUG: a top-down tank roguelike that runs inside a Reddit post (Devvit Web)
 ballpoint-on-graph-paper aesthetic. Drive (WASD/twin-stick), aim (mouse/touch), clear rooms of
 (mostly) one-hit enemies → a tear opens → next room.
 
+The player tank starts with **5 HP** (`PLAYER.startHp`); a slain boss drops a heart pickup that
+restores 1 HP (capped at the max). Health is rendered as crumple scribbles on the tank + the HUD
+"armour" pips.
+
 Two game modes (chosen from a menu, `state.ts` `Mode`):
 - **Daily** — the fixed 4 floors (5/7/9/11 enemy rooms) + a Barracks + a boss each. Daily shared
   seed + Redis leaderboards; players author & vote on community rooms injected into the run.
 - **Infinite Notebook** — endless: a section = 9 random stages → boss → an Item reward room
   (heal/new-gun/stat-up), repeating & escalating forever. Sections are generated on demand
   (`gen.ts` `buildInfiniteSection`); the run only ends on death and reveals max depth. No leaderboard.
+
+**Room difficulty is a points BUDGET, not a headcount.** Each foe kind has a `FOE_VALUE`
+(`constants.ts`); a room rolls a random target within its floor's `FLOOR_DIFFICULTY` band (Margins
+10–18, Detention 15–22, Box Fort 20–25, Last Page 25–28) and `spawnFoes` buys enemies until the
+budget is spent (Infinite ramps the band per section). Placement is THEMED by role, not random
+scatter: stationary "emplacements" (Spiral/StapleGun/Pushpin/DoodleSprout) anchor to corners/edges
+behind a scrap of cover, "hiders" (Spitwad/Inkling/SmudgeWraith) lurk in smudge patches, and
+"roamers" cluster into 1–2 patrol groups (`sim/foes.ts`).
 
 The design source of truth is `../DOODLEBUG-design.md`; the running decision log is `../NOTES.md`.
 
@@ -85,12 +97,27 @@ local build — those are human verification steps.
   flow + room loading + offer/heal application + on-demand infinite sections: `sim/state.ts`.
 - The master step + all combat/terrain/fire/pen/stat logic + the laser hitscan/mark/detonate:
   `sim/update.ts`.
-- Enemies: `sim/foes.ts` (9 `FoeKind`s; most 1 HP, the black tank is 2 and has a tactical lead/
-  kite/dodge AI — all rng-driven & deterministic). Bosses: `sim/boss.ts` (5 `BossKind`s, HP = base ×
-  floor, +per-section scaling in Infinite). Floor/section 0 deterministically rolls (from the boss
-  room's seed) between THE BLOT and the alternative THE CRAYON WORM — a segmented worm of crayons that
-  does contact damage and splits Larry-Jr.-style on head death (one `Boss` owns a `worms[]` array, so
-  `s.boss` stays singular and the clear-gate is unchanged).
+- Enemies: `sim/foes.ts` (16 `FoeKind`s; most 1 HP, the black tank & glob mother are 2). Beyond the
+  core roster there are early-page-only creatures (floors 0–1: **Crumple** wall-bouncing roller,
+  **Inkling** timid fleer, **PaperClip** harmless skitterer, **DoodleSprout** stationary spawner —
+  it only buds into OPEN floor so it can't trap a child in a wall) and late creatures (floors 2–3:
+  **StapleGun** burst turret, **SmudgeWraith** invulnerable-on-smudge stalker that smears its own
+  smudge, **GlobMother** splits into children on death). Contact damage splits into KAMIKAZE foes
+  (hit + die: Plane/Doodlebug/Crumple) and persistent contact foes (hit + survive:
+  PaperClip/SmudgeWraith/GlobMother) — `CONTACT_FOES`/`KAMIKAZE_FOES` in `update.ts`. Foes born
+  mid-tick (sprout buds, glob-mother splits) go through `s.spawnQueue`, drained after the foe loop so
+  `s.foes` is never mutated mid-iteration.
+- Bosses: `sim/boss.ts` (7 `BossKind`s, base HP = base × floor, +per-section scaling in Infinite).
+  Floors 0–2 each deterministically roll (from the boss room's seed, `bossKindForFloor`) between a
+  primary boss and an alternative; **floor 3 THE HAND is constant** (the final reveal, no alt):
+  - Floor 0 — THE BLOT ↔ **THE CRAYON WORM**: a segmented worm of crayons (one `Boss` owns a
+    `worms[]` array, so `s.boss` stays singular & the clear-gate is unchanged). It does contact
+    damage, takes damage on ANY segment (not just the head), splits Larry-Jr.-style into FASTER
+    children (per-body `speed`), and bounces off boxes/tape walls.
+  - Floor 1 — THE FORTRESS ↔ **THE THREE Rs**: a chalkboard with 3 roaming, firing chalk "eyes"
+    (reuses the `turrets[]` array); core shielded until all eyes pop.
+  - Floor 2 — THE COOTIE-CATCHER ↔ **THE DICE TOWER**: a hop/charge cube stack that telegraphs a
+    slam (ring of bullets) and sheds a Crumple cube-minion per HP tier (`Boss.dir` locks the hop).
 - Pens (`PenId`, 5): PENCIL & ERASER fire from a magazine (clip/reload on the player); SCORCH is a
   held fuel meter; LASER is a no-damage hitscan beam that marks foes for bullet-triggered detonation.
   All numbers in `constants.ts`.
@@ -98,16 +125,19 @@ local build — those are human verification steps.
   reachability/softlock, author-placed tear, per-area enemy allow-list) in `shared/room.ts`;
   injection (area-matched to the floor) in `sim/ugc.ts` + `sim/state.ts`; storage/voting in
   `server/core/rooms.ts`; UI (area picker + gated palette) in `client/RoomEditor.tsx` +
-  `RoomGallery.tsx`.
+  `RoomGallery.tsx`. **Every spawnable enemy is author-placeable** (`Tile.Enemy*`, ids 90–101,
+  append-only) gated per area to match `KINDS_BY_FLOOR`; the injector reuses the sim's `makeFoe` so
+  authored foes get correct per-kind init.
 - Render primitives ("boil" hand-drawn jitter): `client/render/doodle.ts`; everything else in
   `client/render/`. Palette: `shared/palette.ts` (the only colours allowed).
 - **Ink Ammo** (the cosmetic currency — see the dedicated section below): earning formula `sim/ink.ts`
-  (pure), run replay encode/decode `sim/replay.ts`; ink drops + `killsByFloor` live in the sim
-  (`update.ts` `killFoe`/boss-death + `GameState`). Catalog `shared/cosmetics.ts`; wire types
-  `shared/ink.ts`; drawn-emblem model `shared/emblem.ts`. Server: wallet + run re-sim `server/core/ink.ts`,
-  ownership/loadout/emblem/profiles `server/core/cosmetics.ts`, `ink` tRPC router in `server/trpc.ts`.
-  Client: shop + emblem pad `client/Shop.tsx`, cosmetic rendering `client/render/cosmetics.ts`, reusable
-  tank avatar `client/TankAvatar.tsx`.
+  (pure), run replay encode/decode `sim/replay.ts`. Ink is accumulated directly into
+  `GameState.inkCollected` as enemies die (`update.ts` `tallyFoeKill`/boss-death) — there are NO
+  physical ink pellets. Catalog `shared/cosmetics.ts`; wire types `shared/ink.ts`; drawn-emblem model
+  `shared/emblem.ts`. Server: wallet + run re-sim `server/core/ink.ts`, ownership/loadout/emblem/
+  profiles `server/core/cosmetics.ts`, `ink` tRPC router in `server/trpc.ts`. Client: shop + emblem
+  pad `client/Shop.tsx`, cosmetic rendering `client/render/cosmetics.ts`, reusable tank avatar
+  `client/TankAvatar.tsx`.
 
 ## Ink Ammo — the cosmetic economy (rules to protect)
 
@@ -116,12 +146,17 @@ invariants hold it together — don't break them:
 
 1. **Server-authoritative ink.** The client NEVER sends an ink amount. On run end it sends the run's
    encoded **input replay** (`sim/replay.ts`); the server **re-simulates** the run (`createGame` +
-   `update`×N) and recomputes ink from the replayed `killsByFloor`/style via `computeRunInk` (`sim/ink.ts`,
-   pure + tested). The wallet is written in exactly two places — `bankRun` (earned) and `buyCosmetic`
-   (catalog-price debit). Any new ink path must keep this boundary.
-   - Replay determinism depends on the sim: aim is quantised to integers at the input boundary
-     (`input.ts`) so the stream is byte-reproducible; a mid-run canvas resize invalidates the replay
-     (`boot.ts`); Daily replays with the community pool the client played (sent in the bank payload).
+   `update`×N) and reads the replayed `inkCollected` via `runInkFromState` (`sim/ink.ts`, pure +
+   tested). **Ink is directly proportionate to enemy difficulty and nothing else:** each kill adds its
+   `FOE_VALUE` (`constants.ts`) straight to `inkCollected`, each boss adds a flat `BOSS_INK_VALUE` (25)
+   — NO depth/floor multiplier and NO style multiplier. The live HUD inkwell shows `inkCollected`, so
+   what you see IS what banks. The wallet is written in exactly two places — `bankRun` (earned) and
+   `buyCosmetic` (catalog-price debit). Any new ink path must keep this boundary.
+   - Because `inkCollected` is accumulated deterministically in the sim, the server replay reproduces
+     it exactly. Replay determinism depends on the sim: aim is quantised to integers at the input
+     boundary (`input.ts`) so the stream is byte-reproducible; a mid-run canvas resize invalidates the
+     replay (`boot.ts`); Daily replays with the community pool the client played (sent in the bank
+     payload). (`killsByFloor`/`bossKillsByFloor` are still tracked for stats but no longer drive ink.)
 2. **Cosmetics are PRESENTATION-ONLY.** The equipped loadout + drawn emblem NEVER enter `GameState`
    or the sim (would break the determinism contract + let the server recompute ink). They're fetched
    from the server and threaded `game.tsx` → `boot.ts` → `SceneFlags` → `drawTank` as render data.

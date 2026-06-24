@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './state';
 import { update } from './update';
-import { spawnFoes, stepFoe, makeFoe as buildFoe } from './foes';
-import { setCell } from './world';
+import { spawnFoes, stepFoe, floorBudget, infiniteBudget, makeFoe as buildFoe } from './foes';
+import { cellAt, setCell, solidAt } from './world';
 import { makeRng } from './rng';
 import { emptyInput, Cell, FoeKind, type Foe, type FoeKindId } from './types';
-import { FOE } from './constants';
+import { FOE, FLOOR_DIFFICULTY, foeValue } from './constants';
 
 const COLS = 18;
 const ROWS = 13;
@@ -106,7 +106,7 @@ describe('Red Tank foe', () => {
       const g = createGame(99, COLS, ROWS, CELL);
       // spawn many rooms' worth of foes on this floor and see if a red tank ever rolls
       for (let r = 0; r < 40; r++) {
-        spawnFoes(g.state, g.rng, floor, 7);
+        spawnFoes(g.state, g.rng, floor, 24);
         if (g.state.foes.some((f) => f.kind === FoeKind.RedTank)) return true;
       }
       return false;
@@ -223,7 +223,7 @@ describe('Black Tank foe', () => {
       const g = createGame(7, COLS, ROWS, CELL);
       const counts: number[] = [];
       for (let r = 0; r < 30; r++) {
-        spawnFoes(g.state, g.rng, floor, 7);
+        spawnFoes(g.state, g.rng, floor, 24);
         counts.push(g.state.foes.filter((f) => f.kind === FoeKind.BlackTank).length);
       }
       return counts;
@@ -350,7 +350,7 @@ describe('new enemies — floor gating', () => {
   const appearsOn = (k: FoeKindId, floor: number): boolean => {
     const g = createGame(99, COLS, ROWS, CELL);
     for (let r = 0; r < 60; r++) {
-      spawnFoes(g.state, g.rng, floor, 7);
+      spawnFoes(g.state, g.rng, floor, 24);
       if (g.state.foes.some((f) => f.kind === k)) return true;
     }
     return false;
@@ -377,6 +377,91 @@ describe('new enemies — floor gating', () => {
   it('Glob Mother appears only on floor 3 (The Last Page)', () => {
     expect(appearsOn(FoeKind.GlobMother, 2)).toBe(false);
     expect(appearsOn(FoeKind.GlobMother, 3)).toBe(true);
+  });
+});
+
+describe('difficulty budget spawning', () => {
+  it('floorBudget rolls within each floor band', () => {
+    for (let floor = 0; floor < FLOOR_DIFFICULTY.length; floor++) {
+      const [lo, hi] = FLOOR_DIFFICULTY[floor]!;
+      for (let seed = 1; seed <= 40; seed++) {
+        const v = floorBudget(floor, makeRng(seed));
+        expect(v).toBeGreaterThanOrEqual(lo);
+        expect(v).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+
+  it('a spawned room spends its budget (total foe value lands in the floor band)', () => {
+    for (let floor = 0; floor < FLOOR_DIFFICULTY.length; floor++) {
+      const [lo, hi] = FLOOR_DIFFICULTY[floor]!;
+      for (let seed = 1; seed <= 30; seed++) {
+        const g = createGame(seed * 7, COLS, ROWS, CELL);
+        const rng = makeRng(seed * 13);
+        const budget = floorBudget(floor, rng);
+        spawnFoes(g.state, rng, floor, budget);
+        const total = g.state.foes.reduce((sum, f) => sum + foeValue(f.kind), 0);
+        // the spender stops when it can't afford the cheapest kind, so it lands within [budget-2,
+        // budget]; the floor-3 BLACK TANK swap can replace a foe with an 8-pointer (+ up to 7 over).
+        const slack = floor === 3 ? 8 : 2;
+        expect(total).toBeGreaterThanOrEqual(lo - 2);
+        expect(total).toBeLessThanOrEqual(hi + slack);
+      }
+    }
+  });
+
+  it('infiniteBudget escalates per section', () => {
+    expect(infiniteBudget(2, makeRng(3))).toBeGreaterThan(infiniteBudget(0, makeRng(3)));
+  });
+});
+
+describe('deliberate (themed) enemy placement', () => {
+  const toGrid = (px: number) => Math.floor(px / CELL);
+
+  it('stationary emplacements (Spiral) anchor to a corner/edge, not the open middle', () => {
+    // run many floor-0 rooms; whenever a Spiral spawns, it should sit in the outer ring near a wall.
+    let spirals = 0;
+    let nearEdge = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const g = createGame(seed, COLS, ROWS, CELL);
+      spawnFoes(g.state, makeRng(seed * 3), 0, 18);
+      for (const f of g.state.foes) {
+        if (f.kind !== FoeKind.Spiral) continue;
+        spirals++;
+        const cx = toGrid(f.x);
+        const cy = toGrid(f.y);
+        // "near the edge": within 3 cells of any wall (the anchors live in the outer ring)
+        if (cx <= 3 || cy <= 3 || cx >= COLS - 4 || cy >= ROWS - 4) nearEdge++;
+      }
+    }
+    expect(spirals).toBeGreaterThan(0);
+    // the vast majority of emplacements should be anchored to the perimeter, not scattered centrally
+    expect(nearEdge / spirals).toBeGreaterThan(0.8);
+  });
+
+  it('hiders (Inkling) spawn on smudge cover', () => {
+    let inklings = 0;
+    let onSmudgeCell = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const g = createGame(seed, COLS, ROWS, CELL);
+      spawnFoes(g.state, makeRng(seed * 5), 0, 18);
+      for (const f of g.state.foes) {
+        if (f.kind !== FoeKind.Inkling) continue;
+        inklings++;
+        if (cellAt(g.state, toGrid(f.x), toGrid(f.y)) === Cell.Smudge) onSmudgeCell++;
+      }
+    }
+    expect(inklings).toBeGreaterThan(0);
+    expect(onSmudgeCell / inklings).toBeGreaterThan(0.8); // ambushers lurk in cover
+  });
+
+  it('placement stays deterministic for a fixed seed', () => {
+    const run = () => {
+      const g = createGame(0xc0ffee, COLS, ROWS, CELL);
+      spawnFoes(g.state, makeRng(42), 2, 24);
+      return g.state.foes.map((f) => `${f.kind}:${Math.round(f.x)},${Math.round(f.y)}`).join('|');
+    };
+    expect(run()).toBe(run());
   });
 });
 
@@ -463,6 +548,27 @@ describe('new enemies — behavior', () => {
     expect(scribbles).toBeLessThanOrEqual(2); // never exceeds SPROUT.maxChildren alive
   });
 
+  it('Doodle Sprout never buds a scribble inside a wall (no softlock)', () => {
+    const g = createGame(8, COLS, ROWS, CELL);
+    // wall the sprout in on three sides with tape; only the +x cell stays open floor
+    setCell(g.state, 6, 5, Cell.Tape); // above
+    setCell(g.state, 6, 7, Cell.Tape); // below
+    setCell(g.state, 5, 6, Cell.Tape); // left
+    setCell(g.state, 6, 6, Cell.Empty); // sprout's own cell open
+    setCell(g.state, 7, 6, Cell.Empty); // the one escape lane
+    const sprout = buildFoe(FoeKind.DoodleSprout, 6.5 * CELL, 6.5 * CELL, g.rng);
+    sprout.fire = 0;
+    g.state.foes = [sprout];
+    g.state.player.x = 10 * CELL;
+    g.state.player.y = 10 * CELL;
+    for (let i = 0; i < 600; i++) update(g, emptyInput());
+    // every budded scribble must sit on a NON-solid cell (reachable & hittable), never in the tape
+    for (const f of g.state.foes) {
+      if (f.kind !== FoeKind.Scribble) continue;
+      expect(solidAt(g.state, f.x, f.y)).toBe(false);
+    }
+  });
+
   it('Glob Mother splits into children when killed', () => {
     const g = createGame(6, COLS, ROWS, CELL);
     const gm: Foe = { ...buildFoe(FoeKind.GlobMother, 6 * CELL, 6 * CELL, g.rng), hp: 2 };
@@ -491,5 +597,39 @@ describe('new enemies — behavior', () => {
     }
     expect(g.state.foes.some((f) => f.kind === FoeKind.GlobMother)).toBe(false); // mother dead
     expect(g.state.foes.length).toBeGreaterThanOrEqual(2); // it left two children behind
+  });
+
+  it('Paper Clip, Smudge Wraith and Glob Mother hurt the player on contact but survive', () => {
+    for (const kind of [FoeKind.PaperClip, FoeKind.SmudgeWraith, FoeKind.GlobMother]) {
+      const g = createGame(7, COLS, ROWS, CELL);
+      clearBand(g, 6);
+      const f: Foe = { ...buildFoe(kind, 6 * CELL, 6.5 * CELL, g.rng), hp: 9 };
+      g.state.foes = [f];
+      // drop the player right on top of the foe with no i-frames
+      g.state.player.x = f.x;
+      g.state.player.y = f.y;
+      g.state.player.inv = 0;
+      const before = g.state.player.hp;
+      update(g, emptyInput());
+      expect(g.state.player.hp).toBe(before - 1); // contact stung
+      expect(g.state.foes.some((o) => o.kind === kind && !o.dead)).toBe(true); // foe survived (no kamikaze)
+    }
+  });
+
+  it('Smudge Wraith can leave its own smudge on bare floor', () => {
+    const g = createGame(11, COLS, ROWS, CELL);
+    clearBand(g, 6);
+    const w = buildFoe(FoeKind.SmudgeWraith, 6.5 * CELL, 6.5 * CELL, g.rng);
+    g.state.foes = [w];
+    g.state.player.x = 6.5 * CELL; // keep it roughly in place over bare floor
+    g.state.player.y = 6.5 * CELL;
+    let smeared = false;
+    for (let i = 0; i < 2000 && !smeared; i++) {
+      const gx = Math.floor(w.x / CELL);
+      const gy = Math.floor(w.y / CELL);
+      stepFoe(g.state, w, g.rng);
+      if (cellAt(g.state, gx, gy) === Cell.Smudge) smeared = true;
+    }
+    expect(smeared).toBe(true); // over time it smears smudge onto the floor
   });
 });

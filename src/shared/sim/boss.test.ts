@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, loadCurrentRoom } from './state';
-import { bossHp, damageBoss, bossVulnerable, damageWormHead } from './boss';
+import { bossHp, damageBoss, bossVulnerable, damageWorm } from './boss';
 import { makeRng } from './rng';
 import { update } from './update';
-import { emptyInput, BossKind, PenId, RoomKind, type Bullet } from './types';
-import { BOSS_BASE_HP, ERASER, SCORCH, WORM, DICE_TOWER } from './constants';
+import { emptyInput, BossKind, Cell, PenId, RoomKind, type Bullet } from './types';
+import { setCell } from './world';
+import { BOSS_BASE_HP, ERASER, PLAYER, SCORCH, WORM, DICE_TOWER } from './constants';
 
 const COLS = 20;
 const ROWS = 15;
@@ -115,18 +116,18 @@ describe('bosses', () => {
     expect(s.healthDrops.length).toBe(0); // consumed
   });
 
-  it('the boss health pickup never takes the player above 3 (no-op when full)', () => {
+  it('the boss health pickup never takes the player above the max (no-op when full)', () => {
     const game = enterBoss(seedFor(BossKind.Blot), 0);
     const s = game.state;
     s.player.x = 2 * CELL;
     s.player.y = 2 * CELL;
-    s.player.hp = 3; // already full
+    s.player.hp = PLAYER.startHp; // already full
     killBlotInTick(game);
     expect(s.healthDrops.length).toBe(1);
     s.player.x = s.healthDrops[0]!.x;
     s.player.y = s.healthDrops[0]!.y;
     update(game, emptyInput());
-    expect(s.player.hp).toBe(3); // capped — still 3, not 4
+    expect(s.player.hp).toBe(PLAYER.startHp); // capped — never exceeds the max
     expect(s.healthDrops.length).toBe(0); // still consumed
   });
 
@@ -206,10 +207,7 @@ describe('bosses', () => {
       expect(bossVulnerable(boss)).toBe(false);
     });
 
-    it('a player bullet only damages the worm HEAD, never a tail link', () => {
-      const game = enterWorm();
-      const boss = game.state.boss!;
-      const tail = boss.worms[0]!.segs[boss.worms[0]!.segs.length - 1]!;
+    it('a player bullet damages the worm anywhere along its body (head OR tail)', () => {
       const mkBullet = (x: number, y: number): Bullet => ({
         x,
         y,
@@ -223,18 +221,20 @@ describe('bosses', () => {
         bounced: false,
         boxBounced: false,
       });
-      // a bullet on a tail link does nothing
-      const beforeTail = boss.worms[0]!.hp;
-      game.state.bullets.push(mkBullet(tail.x, tail.y));
-      update(game, emptyInput());
-      expect(game.state.boss!.worms[0]!.hp).toBe(beforeTail);
-      // a bullet on the head chips one hp
-      const b2 = game.state.boss!;
-      const h2 = b2.worms[0]!.segs[0]!;
-      const beforeHead = b2.worms[0]!.hp;
-      game.state.bullets.push(mkBullet(h2.x, h2.y));
-      update(game, emptyInput());
-      expect(game.state.boss!.worms[0]!.hp).toBe(beforeHead - 1);
+      // a bullet on a TAIL link now chips one hp (any segment is a weak point)
+      const g1 = enterWorm();
+      const tail = g1.state.boss!.worms[0]!.segs[g1.state.boss!.worms[0]!.segs.length - 1]!;
+      const beforeTail = g1.state.boss!.worms[0]!.hp;
+      g1.state.bullets.push(mkBullet(tail.x, tail.y));
+      update(g1, emptyInput());
+      expect(g1.state.boss!.worms[0]!.hp).toBe(beforeTail - 1);
+      // a bullet on the HEAD also chips one hp
+      const g2 = enterWorm();
+      const head = g2.state.boss!.worms[0]!.segs[0]!;
+      const beforeHead = g2.state.boss!.worms[0]!.hp;
+      g2.state.bullets.push(mkBullet(head.x, head.y));
+      update(g2, emptyInput());
+      expect(g2.state.boss!.worms[0]!.hp).toBe(beforeHead - 1);
     });
 
     it('killing a long body SPLITS it into two shorter worms (Larry Jr.)', () => {
@@ -242,13 +242,17 @@ describe('bosses', () => {
       const rng = makeRng(7);
       const body = boss.worms[0]!;
       const startSegs = body.segs.length;
-      // drain the head to 0 — it should split, not die
-      while (boss.worms.length === 1 && body.hp > 0) damageWormHead(boss, boss.worms[0]!, rng);
+      const parentSpeed = body.speed;
+      // drain the body to 0 — it should split, not die
+      while (boss.worms.length === 1 && body.hp > 0) damageWorm(boss, boss.worms[0]!, rng);
       expect(boss.dead).toBe(false);
       expect(boss.worms.length).toBe(2);
       // each half is shorter than the original
       expect(boss.worms[0]!.segs.length).toBeLessThan(startSegs);
       expect(boss.worms[1]!.segs.length).toBeLessThan(startSegs);
+      // …and FASTER than the parent (the swarm gets twitchier as it splits)
+      expect(boss.worms[0]!.speed).toBeGreaterThan(parentSpeed);
+      expect(boss.worms[1]!.speed).toBeGreaterThan(parentSpeed);
     });
 
     it('the boss is dead only when every worm body is gone', () => {
@@ -256,8 +260,8 @@ describe('bosses', () => {
       const rng = makeRng(9);
       let guard = 0;
       while (!boss.dead && guard++ < 200) {
-        // always damage the first surviving body's head
-        damageWormHead(boss, boss.worms[0]!, rng);
+        // always damage the first surviving body
+        damageWorm(boss, boss.worms[0]!, rng);
       }
       expect(boss.dead).toBe(true);
       expect(boss.worms.length).toBe(0);
@@ -274,6 +278,31 @@ describe('bosses', () => {
       const before = s.player.hp;
       update(game, emptyInput());
       expect(s.player.hp).toBeLessThan(before);
+    });
+
+    it('the worm bounces off solid terrain (tape walls / boxes) instead of passing through', () => {
+      const game = enterWorm();
+      const s = game.state;
+      const w = s.boss!.worms[0]!;
+      const head = w.segs[0]!;
+      // aim the head straight right and plant a tape wall in the cell just ahead of it
+      w.dir = 0;
+      const ahead = Math.floor(head.x / CELL) + 1;
+      const gy = Math.floor(head.y / CELL);
+      setCell(s, ahead, gy, Cell.Tape);
+      // park the player far away so contact/AI re-rolls don't dominate the heading
+      s.player.x = 1.5 * CELL;
+      s.player.y = 1.5 * CELL;
+      w.turn = 999; // don't let the wander re-roll mask the bounce
+      let bounced = false;
+      for (let i = 0; i < 30; i++) {
+        update(game, emptyInput());
+        const cur = s.boss!.worms[0];
+        if (cur && Math.cos(cur.dir) < 0) bounced = true; // heading reversed off the wall
+        // the head must never sit inside the solid tape cell
+        if (cur) expect(Math.floor(cur.segs[0]!.x / CELL)).not.toBe(ahead);
+      }
+      expect(bounced).toBe(true);
     });
   });
 

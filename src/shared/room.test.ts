@@ -5,14 +5,18 @@ import {
   ROOM_COLS,
   ROOM_ROWS,
   Tile,
+  PAINTABLE_TILES,
   emptyRoom,
   enemiesForFloor,
+  enemyTileToFoeKind,
+  isEnemyTile,
   roomFloor,
   serializeRoom,
   deserializeRoom,
   validateRoom,
   type TileId,
 } from './room';
+import { FoeKind } from './sim/types';
 
 const fill = (t: TileId) => {
   const r = emptyRoom();
@@ -162,6 +166,86 @@ describe('community room model', () => {
 
   it('every area lists at least one placeable enemy', () => {
     for (const a of AREAS) expect(a.enemies.length).toBeGreaterThan(0);
+  });
+
+  it('round-trips the new enemy markers through serialize/deserialize', () => {
+    const r = emptyRoom(0); // The Margins — early creatures live here
+    r.tiles[1]![1] = Tile.EnemyCrumple;
+    r.tiles[2]![2] = Tile.EnemyInkling;
+    r.tiles[3]![3] = Tile.EnemyPaperClip;
+    r.tiles[4]![4] = Tile.EnemyDoodleSprout;
+    const back = deserializeRoom(serializeRoom(r));
+    expect(back.tiles[1]![1]).toBe(Tile.EnemyCrumple);
+    expect(back.tiles[2]![2]).toBe(Tile.EnemyInkling);
+    expect(back.tiles[3]![3]).toBe(Tile.EnemyPaperClip);
+    expect(back.tiles[4]![4]).toBe(Tile.EnemyDoodleSprout);
+  });
+
+  it('every paintable tile has a distinct serialization char (no silent collisions)', () => {
+    const chars = PAINTABLE_TILES.map((t) => {
+      const r = emptyRoom();
+      r.tiles[0]![0] = t;
+      return serializeRoom(r).split('|')[1]!.charAt(0);
+    });
+    // each tile must serialize to a unique, non-fallback char
+    expect(new Set(chars).size).toBe(PAINTABLE_TILES.length);
+  });
+
+  it('early creatures are placeable on floors 0–1 only; late ones on 2–3 only', () => {
+    const early = [Tile.EnemyCrumple, Tile.EnemyInkling, Tile.EnemyPaperClip, Tile.EnemyDoodleSprout];
+    const late = [Tile.EnemyStapleGun, Tile.EnemySmudgeWraith];
+    for (const t of early) {
+      expect(enemiesForFloor(0)).toContain(t);
+      expect(enemiesForFloor(1)).toContain(t);
+      expect(enemiesForFloor(2)).not.toContain(t);
+      expect(enemiesForFloor(3)).not.toContain(t);
+    }
+    for (const t of late) {
+      expect(enemiesForFloor(0)).not.toContain(t);
+      expect(enemiesForFloor(1)).not.toContain(t);
+      expect(enemiesForFloor(2)).toContain(t);
+      expect(enemiesForFloor(3)).toContain(t);
+    }
+    // the Glob Mother is the floor-3 finisher only
+    expect(enemiesForFloor(2)).not.toContain(Tile.EnemyGlobMother);
+    expect(enemiesForFloor(3)).toContain(Tile.EnemyGlobMother);
+  });
+
+  it('validateRoom accepts a new enemy in its area and rejects it in the wrong one', () => {
+    // a Staple Gun belongs in the Box Fort (floor 2), not the Margins (floor 0)
+    const ok = emptyRoom(2);
+    ok.tiles[2]![2] = Tile.EnemyStapleGun;
+    ok.tiles[8]![8] = Tile.Tear;
+    expect(validateRoom(ok).ok).toBe(true);
+
+    const bad = emptyRoom(0);
+    bad.tiles[2]![2] = Tile.EnemyStapleGun; // not allowed in The Margins
+    bad.tiles[8]![8] = Tile.Tear;
+    expect(validateRoom(bad).ok).toBe(false);
+  });
+
+  it('enemyTileToFoeKind maps the new markers to their FoeKind ids', () => {
+    expect(enemyTileToFoeKind(Tile.EnemyCrumple)).toBe(FoeKind.Crumple);
+    expect(enemyTileToFoeKind(Tile.EnemyInkling)).toBe(FoeKind.Inkling);
+    expect(enemyTileToFoeKind(Tile.EnemyPaperClip)).toBe(FoeKind.PaperClip);
+    expect(enemyTileToFoeKind(Tile.EnemyDoodleSprout)).toBe(FoeKind.DoodleSprout);
+    expect(enemyTileToFoeKind(Tile.EnemyStapleGun)).toBe(FoeKind.StapleGun);
+    expect(enemyTileToFoeKind(Tile.EnemySmudgeWraith)).toBe(FoeKind.SmudgeWraith);
+    expect(enemyTileToFoeKind(Tile.EnemyGlobMother)).toBe(FoeKind.GlobMother);
+  });
+
+  it('all new enemy markers are recognized as enemy tiles', () => {
+    for (const t of [
+      Tile.EnemyCrumple,
+      Tile.EnemyInkling,
+      Tile.EnemyPaperClip,
+      Tile.EnemyDoodleSprout,
+      Tile.EnemyStapleGun,
+      Tile.EnemySmudgeWraith,
+      Tile.EnemyGlobMother,
+    ]) {
+      expect(isEnemyTile(t)).toBe(true);
+    }
   });
 
   it('cardboard does NOT count as a softlock wall (you can shoot through it)', () => {

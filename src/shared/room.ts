@@ -7,7 +7,7 @@
  * cell (enemies are entities, not grid cells). Kept in /shared so the editor (client), the validator
  * (both), and the injector (sim) all agree.
  */
-import { Cell, type CellId } from './sim/types';
+import { Cell, FoeKind, type CellId, type FoeKindId } from './sim/types';
 
 /** Canonical authoring size — every submitted room is exactly this, for portability across screens. */
 export const ROOM_COLS = 15;
@@ -31,6 +31,15 @@ export const Tile = {
   EnemyPlane: 92, // diving flyer
   EnemySpitwad: 93, // pop-out shooter
   EnemyRedTank: 94, // red tank: wanders, lobs wall-bouncing box-busting shots
+  // ── early-page creatures (floors 0–1), mirror foes.ts KINDS_BY_FLOOR ──
+  EnemyCrumple: 95, // paper wad that rolls & ricochets; contact-only
+  EnemyInkling: 96, // timid ink-blot: flees, fires only when cornered
+  EnemyPaperClip: 97, // harmless skitterer (contact-only)
+  EnemyDoodleSprout: 98, // stationary blob that buds capped scribbles
+  // ── late-page creatures (floors 2–3) ──
+  EnemyStapleGun: 99, // stationary 3-shot burst turret
+  EnemySmudgeWraith: 100, // stalker, invulnerable while on a smudge cell
+  EnemyGlobMother: 101, // 2-HP ink glob that splits into children on death
 } as const;
 export type TileId = (typeof Tile)[keyof typeof Tile];
 
@@ -53,12 +62,21 @@ export const TERRAIN_TILES: readonly TileId[] = [
  * The four areas (= dungeon floors) a room can be authored for. A room is built for one area, and the
  * area decides which enemies the author may place (mirrors the sim's per-floor roster in foes.ts).
  * Authorable enemies only — bosses/pushpins/erasers/doodlebugs/tanks beyond the red are system-only.
+ * The early-page creatures (Crumple/Inkling/PaperClip/DoodleSprout) live on floors 0–1; the late ones
+ * (StapleGun/SmudgeWraith/GlobMother) on floors 2–3 — exactly the sim's KINDS_BY_FLOOR split.
  */
 export const AREAS = [
   {
     floor: 0,
     name: 'The Margins',
-    enemies: [Tile.EnemyScribble, Tile.EnemySpiral] as TileId[],
+    enemies: [
+      Tile.EnemyScribble,
+      Tile.EnemySpiral,
+      Tile.EnemyCrumple,
+      Tile.EnemyInkling,
+      Tile.EnemyPaperClip,
+      Tile.EnemyDoodleSprout,
+    ] as TileId[],
   },
   {
     floor: 1,
@@ -68,6 +86,10 @@ export const AREAS = [
       Tile.EnemySpiral,
       Tile.EnemySpitwad,
       Tile.EnemyPlane,
+      Tile.EnemyCrumple,
+      Tile.EnemyInkling,
+      Tile.EnemyPaperClip,
+      Tile.EnemyDoodleSprout,
     ] as TileId[],
   },
   {
@@ -79,6 +101,8 @@ export const AREAS = [
       Tile.EnemySpitwad,
       Tile.EnemyPlane,
       Tile.EnemyRedTank,
+      Tile.EnemyStapleGun,
+      Tile.EnemySmudgeWraith,
     ] as TileId[],
   },
   {
@@ -90,6 +114,9 @@ export const AREAS = [
       Tile.EnemySpitwad,
       Tile.EnemyPlane,
       Tile.EnemyRedTank,
+      Tile.EnemyStapleGun,
+      Tile.EnemySmudgeWraith,
+      Tile.EnemyGlobMother,
     ] as TileId[],
   },
 ] as const;
@@ -114,6 +141,13 @@ export const PAINTABLE_TILES: readonly TileId[] = [
   Tile.EnemyPlane,
   Tile.EnemySpitwad,
   Tile.EnemyRedTank,
+  Tile.EnemyCrumple,
+  Tile.EnemyInkling,
+  Tile.EnemyPaperClip,
+  Tile.EnemyDoodleSprout,
+  Tile.EnemyStapleGun,
+  Tile.EnemySmudgeWraith,
+  Tile.EnemyGlobMother,
 ];
 
 export type AuthoredRoom = {
@@ -149,6 +183,13 @@ const TILE_TO_CHAR: Record<number, string> = {
   [Tile.EnemyPlane]: 'a',
   [Tile.EnemySpitwad]: 'w',
   [Tile.EnemyRedTank]: 'r',
+  [Tile.EnemyCrumple]: 'u',
+  [Tile.EnemyInkling]: 'i',
+  [Tile.EnemyPaperClip]: 'l',
+  [Tile.EnemyDoodleSprout]: 'd',
+  [Tile.EnemyStapleGun]: 'n',
+  [Tile.EnemySmudgeWraith]: 'h',
+  [Tile.EnemyGlobMother]: 'm',
 };
 const CHAR_TO_TILE: Record<string, TileId> = Object.fromEntries(
   Object.entries(TILE_TO_CHAR).map(([k, v]) => [v, Number(k) as TileId])
@@ -290,20 +331,33 @@ const reachability = (
   return { spawnOpen: true, allEnemiesReachable, tearReachable };
 };
 
-/** Map an enemy tile to its FoeKind id (FoeKind values are stable: Scribble 0, Spiral 1, Plane 2,
- * Spitwad 3, RedTank 7). */
-export const enemyTileToFoeKind = (t: TileId): number => {
+/** Map an enemy tile to its FoeKind id (FoeKind values are stable, append-only). */
+export const enemyTileToFoeKind = (t: TileId): FoeKindId => {
   switch (t) {
     case Tile.EnemySpiral:
-      return 1;
+      return FoeKind.Spiral;
     case Tile.EnemyPlane:
-      return 2;
+      return FoeKind.Plane;
     case Tile.EnemySpitwad:
-      return 3;
+      return FoeKind.Spitwad;
     case Tile.EnemyRedTank:
-      return 7;
+      return FoeKind.RedTank;
+    case Tile.EnemyCrumple:
+      return FoeKind.Crumple;
+    case Tile.EnemyInkling:
+      return FoeKind.Inkling;
+    case Tile.EnemyPaperClip:
+      return FoeKind.PaperClip;
+    case Tile.EnemyDoodleSprout:
+      return FoeKind.DoodleSprout;
+    case Tile.EnemyStapleGun:
+      return FoeKind.StapleGun;
+    case Tile.EnemySmudgeWraith:
+      return FoeKind.SmudgeWraith;
+    case Tile.EnemyGlobMother:
+      return FoeKind.GlobMother;
     default:
-      return 0; // scribble
+      return FoeKind.Scribble;
   }
 };
 

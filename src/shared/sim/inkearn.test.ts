@@ -3,21 +3,21 @@ import { createGame, loadCurrentRoom } from './state';
 import { update } from './update';
 import { runInkFromState } from './ink';
 import { bossHp } from './boss';
+import { foeValue, BOSS_INK_VALUE } from './constants';
 import { emptyInput, RoomKind, type Bullet } from './types';
 
 const COLS = 20;
 const ROWS = 15;
 const CELL = 44;
 
-/** Place a foe-killing player bullet right on the first foe and step until it dies. */
 describe('ink earning — live sim integration', () => {
-  it('killing a grunt tallies a floor-0 kill, spills a drop, and earns ink on collect', () => {
+  it('killing a foe adds exactly its difficulty value straight to inkCollected (no drops)', () => {
     const game = createGame(123, COLS, ROWS, CELL);
     const s = game.state;
-    // make sure we're on an enemy room with at least one foe
     expect(s.foes.length).toBeGreaterThan(0);
     const f = s.foes[0]!;
-    const before = s.killsByFloor[0] ?? 0;
+    const value = foeValue(f.kind);
+    const before = s.inkCollected;
 
     const bullet: Bullet = {
       x: f.x,
@@ -35,27 +35,31 @@ describe('ink earning — live sim integration', () => {
     s.bullets.push(bullet);
     update(game, emptyInput());
 
-    expect((s.killsByFloor[0] ?? 0)).toBe(before + 1); // kill tallied on floor 0
-    // a drop spilled (it may still be in flight or already collected)
-    expect(s.inkDrops.length + s.inkCollected).toBeGreaterThan(0);
-    // floor-0 grunt is worth 1 base ink (× style ≥ 1.0)
-    expect(runInkFromState(s)).toBeGreaterThanOrEqual(1);
+    expect((s.killsByFloor[0] ?? 0)).toBe(1); // kill still tallied (for stats)
+    expect(s.inkDrops.length).toBe(0); // NO physical pellets anymore
+    expect(s.inkCollected - before).toBe(value); // ink == the enemy's difficulty value, instantly
+    expect(runInkFromState(s)).toBe(s.inkCollected); // the live well IS the banked total
   });
 
-  it('a run that dies still earns ink for the floors it reached (never zero)', () => {
-    const game = createGame(123, COLS, ROWS, CELL);
-    const s = game.state;
-    // simulate having cleared some kills across the floors reached
-    s.killsByFloor = [3, 2]; // floor 0 + floor 1 kills
-    // now zero the player's hp to force death on the next tick
-    s.player.hp = 0;
-    update(game, emptyInput());
-    // the run is over, but the ink for floors reached is intact
-    expect(runInkFromState(s)).toBe(3 * 1 + 2 * 2); // 3×F1 + 2×F2 = 7
+  it('ink does not depend on depth — the same kill is worth the same on any floor', () => {
+    const kill = (floor: number): number => {
+      const game = createGame(123, COLS, ROWS, CELL);
+      const s = game.state;
+      s.floor = floor;
+      const f = s.foes[0]!;
+      s.inkCollected = 0;
+      s.bullets.push({
+        x: f.x, y: f.y, vx: 0, vy: 0, bnc: 0, life: 6,
+        foe: false, pen: 0, pierce: 0, bounced: false, boxBounced: false,
+      });
+      update(game, emptyInput());
+      return s.inkCollected;
+    };
+    // killing the same first foe earns the same ink whether it's "on" floor 0 or floor 3
+    expect(kill(0)).toBe(kill(3));
   });
 
-  it('a boss kill spills a 10-drop geyser and tallies a boss kill', () => {
-    // find a floor-0 seed whose boss is THE BLOT (a vulnerable-core body we can shoot to death)
+  it('a boss kill adds a flat BOSS_INK_VALUE to the run (no geyser of pellets)', () => {
     let game = createGame(1, COLS, ROWS, CELL);
     for (let seed = 1; seed < 500; seed++) {
       const g = createGame(seed, COLS, ROWS, CELL);
@@ -71,27 +75,16 @@ describe('ink earning — live sim integration', () => {
     const s = game.state;
     expect(s.boss?.kind).toBe(0);
     s.boss!.hp = 1; // one hit from death
-    const collectedBefore = s.inkCollected;
+    const before = s.inkCollected;
     s.bullets.push({
-      x: s.boss!.x,
-      y: s.boss!.y,
-      vx: 0,
-      vy: 0,
-      bnc: 0,
-      life: 6,
-      foe: false,
-      pen: 0,
-      pierce: 0,
-      bounced: false,
-      boxBounced: false,
+      x: s.boss!.x, y: s.boss!.y, vx: 0, vy: 0, bnc: 0, life: 6,
+      foe: false, pen: 0, pierce: 0, bounced: false, boxBounced: false,
     });
     update(game, emptyInput());
     expect(s.boss!.dead).toBe(true);
-    expect(s.bossKillsByFloor[0] ?? 0).toBe(1); // boss kill tallied on floor 0
-    // a 10-drop geyser spilled (some may already be magneting/collected)
-    expect(s.inkDrops.length + (s.inkCollected - collectedBefore)).toBeGreaterThanOrEqual(10);
-    // boss is worth 10 × floor_number = 10 on floor 0
-    expect(runInkFromState(s)).toBeGreaterThanOrEqual(10);
+    expect(s.bossKillsByFloor[0] ?? 0).toBe(1); // boss kill tallied (for stats)
+    expect(s.inkDrops.length).toBe(0); // no pellets
+    expect(s.inkCollected - before).toBe(BOSS_INK_VALUE); // flat 25 ink
     expect(bossHp(0)).toBeGreaterThan(0); // sanity
   });
 });

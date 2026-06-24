@@ -5,7 +5,7 @@
 import { PALETTE } from '../../shared/palette';
 import type { GameState } from '../../shared/sim/types';
 import type { Boil } from './doodle';
-import { wcircle } from './doodle';
+import { wcircle, wrect } from './doodle';
 import { Phase, PenId } from '../../shared/sim/types';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
@@ -169,33 +169,19 @@ export const renderScene = (
   }
   ctx.globalAlpha = 1;
 
-  // ink-blot currency drops — little hand-drawn blots that magnet to the player (drawn under it)
-  for (const d of s.inkDrops) {
-    ctx.fillStyle = PALETTE.ink;
-    ctx.beginPath();
-    ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    // a tiny boil outline so it reads as drawn, not a sprite
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 1;
-    wcircle(ctx, b, d.x, d.y, 3.6, 0.8);
-  }
-
-  // boss health pickups — a little hand-drawn heart that bobs at the death point
+  // boss health pickups — an "armour" square that matches the HUD health pip (an ink-filled square
+  // with a paper inset outline), bobbing at the death point so it reads as "+1 armour".
   for (const d of s.healthDrops) {
     const bob = Math.sin(b.frame * 0.12 + d.x) * 2;
     const cx = d.x;
     const cy = d.y + bob;
-    ctx.fillStyle = PALETTE.margin; // red, like the margin rule
-    ctx.beginPath();
-    // a simple heart: two top lobes + a point
-    ctx.moveTo(cx, cy + 5);
-    ctx.bezierCurveTo(cx - 8, cy - 3, cx - 4, cy - 8, cx, cy - 3);
-    ctx.bezierCurveTo(cx + 4, cy - 8, cx + 8, cy - 3, cx, cy + 5);
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
+    const hw = 8; // half-width — same 16×12 proportions as the HUD pip
+    const hh = 6;
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillRect(cx - hw, cy - hh, hw * 2, hh * 2);
+    ctx.strokeStyle = PALETTE.paper;
+    ctx.lineWidth = 1.5;
+    wrect(ctx, b, cx - hw, cy - hh, hw * 2, hh * 2, 1);
   }
 
   // player (blink during i-frames)

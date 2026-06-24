@@ -210,12 +210,14 @@ export type WormSeg = { x: number; y: number; col: string };
  * (Larry Jr.); too-short bodies die. The boss is dead only when no bodies remain.
  */
 export type WormBody = {
-  /** head-first chain of crayon links; segs[0] is the head (weak point) */
+  /** head-first chain of crayon links; any link can be shot (the whole body shares hp) */
   segs: WormSeg[];
-  /** shared hit points for this body (head-only damage) */
+  /** shared hit points for this body */
   hp: number;
   /** head heading (radians); re-rolled on a timer + on bounce for a roaming slither */
   dir: number;
+  /** head travel speed (px/frame) — shorter split worms move FASTER, so this is per-body */
+  speed: number;
   /** frames until the head re-rolls its wander heading */
   turn: number;
   /** recent head positions (newest first) — tail segments sample this buffer to follow with lag */

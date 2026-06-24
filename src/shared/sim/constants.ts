@@ -11,12 +11,12 @@ export const PLAYER = {
   radius: 14,
   speed: 3.0,
   invFrames: 70, // i-frames after a hit
-  startHp: 3,
+  startHp: 5,
   glueSlow: 0.42, // movement multiplier while stuck in glue
   glueFrames: 30, // how long a glue touch sticks
 } as const;
 
-/** A boss drops one HEALTH pickup on death; touching it restores 1 HP, capped at PLAYER.startHp (3). */
+/** A boss drops one HEALTH pickup on death; touching it restores 1 HP, capped at PLAYER.startHp (5). */
 export const HEALTH_DROP = {
   /** how close (px) the player must get to absorb the pickup */
   pickupDist: 22,
@@ -183,7 +183,7 @@ export const BLACK_TANK = {
  */
 export const CRUMPLE = {
   /** roll speed (px/frame) — slow enough to read & dodge */
-  speed: 1.7,
+  speed: 2.55,
 } as const;
 
 /**
@@ -192,7 +192,7 @@ export const CRUMPLE = {
  */
 export const INKLING = {
   /** flee speed (px/frame) */
-  speed: 1.5,
+  speed: 2.25,
   /** only shoots when the player is within this many cells */
   fireRange: 3,
   /** frames between shots while cornered */
@@ -245,12 +245,15 @@ export const STAPLE_GUN = {
 } as const;
 
 /**
- * SMUDGE WRAITH (FoeKind.SmudgeWraith): a stalker that drifts toward the player and is invulnerable
- * while standing on a smudge cell (it "melts" into the pencil shading). Killable only in the open.
+ * SMUDGE WRAITH (FoeKind.SmudgeWraith): a stalker that drifts toward the player, hurts on contact, and
+ * is invulnerable while standing on a smudge cell (it "melts" into the pencil shading). It also leaves
+ * its own smudges behind at random — growing its own cover. Killable only in the open.
  */
 export const SMUDGE_WRAITH = {
   /** chase speed (px/frame) */
   speed: 1.4,
+  /** per-frame chance it smears a fresh smudge onto its current cell (only on Empty floor) */
+  smudgeChance: 0.012,
 } as const;
 
 /**
@@ -274,6 +277,51 @@ export const foeBaseHp = (kind: number): number =>
     : kind === FoeKind.GlobMother
       ? GLOB_MOTHER.hp
       : 1;
+
+/**
+ * Per-kind DIFFICULTY POINTS. Room generation spends a per-floor budget (see FLOOR_DIFFICULTY) by
+ * filling a room with enemies whose points sum into that range — so a room's threat is balanced by
+ * the kinds it rolls, not a flat headcount. (Pushpin/Eraser/Doodlebug = 3 by design call.)
+ */
+export const FOE_VALUE: Record<number, number> = {
+  [FoeKind.Scribble]: 3,
+  [FoeKind.Spiral]: 5,
+  [FoeKind.Plane]: 2,
+  [FoeKind.Spitwad]: 3,
+  [FoeKind.Pushpin]: 3,
+  [FoeKind.Eraser]: 3,
+  [FoeKind.Doodlebug]: 3,
+  [FoeKind.RedTank]: 4,
+  [FoeKind.BlackTank]: 8,
+  [FoeKind.Crumple]: 1,
+  [FoeKind.Inkling]: 2,
+  [FoeKind.PaperClip]: 1,
+  [FoeKind.DoodleSprout]: 5,
+  [FoeKind.StapleGun]: 3,
+  [FoeKind.SmudgeWraith]: 2,
+  [FoeKind.GlobMother]: 4,
+};
+
+/** Difficulty value of a single foe kind (defaults to 3 for any unlisted kind). */
+export const foeValue = (kind: number): number => FOE_VALUE[kind] ?? 3;
+
+/** Ink a boss kill is worth — a flat value (ink is directly proportionate to difficulty; see ink.ts). */
+export const BOSS_INK_VALUE = 25;
+
+/**
+ * Per-floor difficulty budget [min, max] (points, see FOE_VALUE). A room rolls a random target in
+ * this band and fills with enemies until the budget is (roughly) spent. Indexed by floor:
+ * 0 The Margins, 1 Detention, 2 The Box Fort, 3 The Last Page.
+ */
+export const FLOOR_DIFFICULTY: readonly (readonly [number, number])[] = [
+  [10, 18], // The Margins
+  [15, 22], // Detention
+  [20, 25], // The Box Fort
+  [25, 28], // The Last Page
+];
+
+/** Extra budget points added per INFINITE-NOTEBOOK section, on top of the Last Page band. */
+export const INFINITE_DIFFICULTY_PER_SECTION = 6;
 
 export const SCORCH = {
   count: 7,
@@ -370,8 +418,12 @@ export const WORM = {
   /** head radius (the weak point); tail links taper toward this from a slightly larger barrel */
   headR: 13,
   segR: 11,
-  /** head travel speed, px/frame */
+  /** head travel speed, px/frame (the FULL-LENGTH starting worm) */
   speed: 1.9,
+  /** each split makes the children faster: speed = base × (speedSplitGain ^ generation), capped */
+  speedSplitGain: 1.35,
+  /** hard cap on worm speed so deep splits stay fair to dodge */
+  maxSpeed: 4.2,
   /** how sharply the head steers toward its current heading each frame (0..1) */
   steer: 0.06,
   /** frames between wander-heading re-rolls; the new heading biases toward the player */

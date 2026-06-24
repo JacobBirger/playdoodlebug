@@ -33,9 +33,10 @@ import {
   MARGIN_HALF_WIDTH,
   MARGIN_SURFACE,
   WORM,
-  INK,
   GLOB_MOTHER,
   HEALTH_DROP,
+  BOSS_INK_VALUE,
+  foeValue,
   playerSpeed,
   firedCooldown,
   clipSize,
@@ -43,8 +44,8 @@ import {
   usesMagazine,
 } from './constants';
 import { buildRoom, cardKey, cellAt, hitCard, moveCircle, setCell, solidAt } from './world';
-import { spawnFoes, foeCount, stepFoe, makeFoe } from './foes';
-import { stepBoss, damageBoss, bossVulnerable, damageWormHead } from './boss';
+import { spawnFoes, floorBudget, stepFoe, makeFoe } from './foes';
+import { stepBoss, damageBoss, bossVulnerable, damageWorm } from './boss';
 import { makeRng, type Rng } from './rng';
 
 const puff = (s: GameState, rng: Rng, x: number, y: number, col: string): void => {
@@ -79,28 +80,13 @@ const splat = (s: GameState, rng: Rng, x: number, y: number, col: string, n: num
 };
 
 /**
- * Spill `n` ink-blot currency drops at (x,y) with a brief outward scatter (a geyser for bosses). The
- * drops then magnet/sweep to the player in updateInkDrops. Deterministic via the passed rng so a
- * server replay produces identical pickups.
+ * Tally a kill: bump the per-floor count (kept for stats) AND add the enemy's DIFFICULTY VALUE
+ * straight to the run's ink total. Ink is directly proportionate to what you kill — no depth/style
+ * factor — and `inkCollected` is the live HUD number, so the well shows exactly what banks.
  */
-const dropInk = (s: GameState, rng: Rng, x: number, y: number, n: number): void => {
-  for (let i = 0; i < n; i++) {
-    const a = rng.range(0, Math.PI * 2);
-    const sp = INK.scatterMin + rng.next() * (INK.scatterMax - INK.scatterMin);
-    s.inkDrops.push({
-      x,
-      y,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp,
-      scatter: INK.scatterFrames,
-      sweep: false,
-    });
-  }
-};
-
-/** Tally a kill on the floor it happened on (drives ink earning; recomputed on server replay). */
-const tallyFoeKill = (s: GameState): void => {
+const tallyFoeKill = (s: GameState, kind?: FoeKindId): void => {
   s.killsByFloor[s.floor] = (s.killsByFloor[s.floor] ?? 0) + 1;
+  s.inkCollected += foeValue(kind ?? -1);
 };
 
 /** Ignite a cardboard cell (start its burn timer); the renderer paints Cell.Fire. */
@@ -121,8 +107,7 @@ const killFoe = (
   f.dead = true;
   if (flashy) s.style.flashyKills++;
   splat(s, rng, f.x, f.y, 'foe', 16);
-  tallyFoeKill(s); // count toward ink earning (× floor value)
-  dropInk(s, rng, f.x, f.y, INK.dropsPerFoe); // spill the currency at the death point
+  tallyFoeKill(s, f.kind); // adds this enemy's difficulty value straight to the run's ink
   // GLOB MOTHER splits into weak children on death — enqueue them (drained after the foe loop).
   if (f.kind === FoeKind.GlobMother) {
     for (let i = 0; i < GLOB_MOTHER.children; i++) {
@@ -481,15 +466,16 @@ const updatePlayerBullets = (s: GameState, rng: Rng): void => {
  */
 const hitBoss = (s: GameState, rng: Rng, b: GameState['bullets'][number]): void => {
   const boss = s.boss!;
-  // Crayon Worm: only a body's HEAD (segs[0]) is the weak point; the rest just blocks/contact-hurts.
+  // Crayon Worm: ANY crayon link is a weak point — a hit anywhere on the body chips its shared hp.
   if (boss.kind === BossKind.CrayonWorm) {
     for (const w of boss.worms) {
-      const head = w.segs[0]!;
-      if ((b.x - head.x) ** 2 + (b.y - head.y) ** 2 < (WORM.headR + BULLET.radius) ** 2) {
-        damageWormHead(boss, w, rng);
-        for (let i = 0; i < 8; i++) puff(s, rng, head.x, head.y, head.col);
-        b.life = 0;
-        return;
+      for (const seg of w.segs) {
+        if ((b.x - seg.x) ** 2 + (b.y - seg.y) ** 2 < (WORM.segR + BULLET.radius) ** 2) {
+          damageWorm(boss, w, rng);
+          for (let i = 0; i < 8; i++) puff(s, rng, seg.x, seg.y, seg.col);
+          b.life = 0;
+          return;
+        }
       }
     }
     return;
@@ -625,11 +611,17 @@ const updateFire = (s: GameState): void => {
   }
 };
 
-/** Foe kinds that hurt the player on contact (dive-bombers), vs. those that only shoot. */
-const CONTACT_FOES = new Set<number>([
+/** Kamikaze contact foes: they hurt the player on contact AND die on impact (one-shot rammers). */
+const KAMIKAZE_FOES = new Set<number>([
   FoeKind.Plane,
   FoeKind.Doodlebug,
   FoeKind.Crumple, // the rolling paper wad stings on contact (it has no shot of its own)
+]);
+/** Persistent contact foes: they hurt the player on contact but SURVIVE (they're not suicide units). */
+const CONTACT_FOES = new Set<number>([
+  FoeKind.PaperClip, // a flailing wire clip — pokes you but skitters on
+  FoeKind.SmudgeWraith, // a stalker that gnaws on contact
+  FoeKind.GlobMother, // the ooze burns on touch (it's killed by shots, not by ramming you)
 ]);
 
 const updateFoes = (s: GameState, rng: Rng): void => {
@@ -637,18 +629,18 @@ const updateFoes = (s: GameState, rng: Rng): void => {
   for (const f of s.foes) {
     if (f.dead) continue;
     if (p.hp > 0) stepFoe(s, f, rng);
-    // dive-bombers deal a contact hit (a plane that rams you should sting)
+    // contact hit: kamikaze foes ram-and-die; persistent foes sting but keep going.
+    const kamikaze = KAMIKAZE_FOES.has(f.kind);
     if (
       p.hp > 0 &&
       p.inv <= 0 &&
-      CONTACT_FOES.has(f.kind) &&
+      (kamikaze || CONTACT_FOES.has(f.kind)) &&
       (f.x - p.x) ** 2 + (f.y - p.y) ** 2 < (f.r + p.r) ** 2
     ) {
       p.hp--;
       p.inv = PLAYER.invFrames;
       for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'ink');
-      // the doodlebug detonates on impact; the plane crumples too
-      f.dead = true;
+      if (kamikaze) f.dead = true; // the doodlebug detonates on impact; the plane crumples too
     }
   }
   // Erasers can't be shot — once every OTHER foe in the room is dead, they self-destruct so the room
@@ -749,55 +741,8 @@ const roomCleared = (s: GameState): boolean =>
   s.foes.length === 0 && (!s.boss || s.boss.dead);
 
 /**
- * Advance ink-blot drops: a brief scatter (drag-settled), then a magnet pulls nearby drops to the
- * player; once the room is clear EVERY remaining drop sweeps in. Absorbing a drop bumps the live
- * run tally (presentation only — the banked total is recomputed server-side). Pure & deterministic.
- */
-const updateInkDrops = (s: GameState): void => {
-  if (s.inkDrops.length === 0) return;
-  const p = s.player;
-  const swept = roomCleared(s); // on clear, vacuum the lot in one satisfying pull
-  for (const d of s.inkDrops) {
-    const dx = p.x - d.x;
-    const dy = p.y - d.y;
-    const dist = Math.hypot(dx, dy) || 1;
-
-    if (d.scatter > 0 && !swept) {
-      // still scattering out from the death point — coast and settle
-      d.scatter--;
-      d.x += d.vx;
-      d.y += d.vy;
-      d.vx *= INK.scatterDrag;
-      d.vy *= INK.scatterDrag;
-      continue;
-    }
-
-    if (swept) d.sweep = true;
-    if (d.sweep) {
-      // home straight to the player at a fixed sweep speed
-      d.x += (dx / dist) * INK.sweepSpeed;
-      d.y += (dy / dist) * INK.sweepSpeed;
-    } else if (dist <= INK.magnetRadius) {
-      // within the vacuum: accelerate toward the player, clamped
-      d.vx = Math.max(-INK.pullMax, Math.min(INK.pullMax, d.vx + (dx / dist) * INK.pullAccel));
-      d.vy = Math.max(-INK.pullMax, Math.min(INK.pullMax, d.vy + (dy / dist) * INK.pullAccel));
-      d.x += d.vx;
-      d.y += d.vy;
-    }
-    // outside the magnet and not swept: the drop just sits (settled) until clear or you approach
-  }
-  // absorb any drop that reached the player; bump the live tally
-  const remaining: typeof s.inkDrops = [];
-  for (const d of s.inkDrops) {
-    if (Math.hypot(p.x - d.x, p.y - d.y) <= INK.absorbDist) s.inkCollected++;
-    else remaining.push(d);
-  }
-  s.inkDrops = remaining;
-};
-
-/**
  * Boss health pickups: a slain boss drops one heart at its death point. Walking over it restores 1 HP,
- * capped at PLAYER.startHp (3) — if the player is already full it's still consumed but heals nothing.
+ * capped at PLAYER.startHp (5) — if the player is already full it's still consumed but heals nothing.
  * Unlike ink, these don't magnet; the player chooses to grab it before taking the tear.
  */
 const updateHealthDrops = (s: GameState): void => {
@@ -854,7 +799,7 @@ export const refitRoom = (game: Game): void => {
   game.rng = makeRng(plan.seed >>> 0);
   buildRoom(s, game.rng, s.surface);
   if (s.roomKind !== RoomKind.Barracks) {
-    spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
+    spawnFoes(s, game.rng, s.floor, floorBudget(s.floor, game.rng));
   }
 };
 
@@ -934,14 +879,13 @@ export const update = (game: Game, input: Input): void => {
   updateInkPools(s, game.rng);
 
   if (bossAliveBefore && s.boss && s.boss.dead) {
-    // boss just died: a 10-drop ink geyser at its core + a boss kill tallied for this floor + a
-    // single health pickup at the death point (capped on pickup; see updateHealthDrops).
+    // boss just died: a flat boss ink reward + a boss kill tallied for stats + a single health
+    // pickup at the death point (capped on pickup; see updateHealthDrops).
     s.bossKillsByFloor[s.floor] = (s.bossKillsByFloor[s.floor] ?? 0) + 1;
-    dropInk(s, game.rng, s.boss.x, s.boss.y, INK.dropsPerBoss);
+    s.inkCollected += BOSS_INK_VALUE;
     s.healthDrops.push({ x: s.boss.x, y: s.boss.y });
   }
 
-  updateInkDrops(s);
   updateHealthDrops(s);
   updateParticles(s);
 

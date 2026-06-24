@@ -21,7 +21,7 @@ import {
   type Foe,
   type WormBody,
 } from './types';
-import { setCell, cellAt } from './world';
+import { setCell, cellAt, solidAt } from './world';
 
 /** Crayon barrel colours for THE CRAYON WORM — PALETTE keys cycled along a body so it reads as a
  * box of crayons. Only existing palette colours (the Aesthetic Contract) are used. */
@@ -94,7 +94,8 @@ const makeWormBody = (
   dir: number,
   segLen: number,
   hp: number,
-  colStart: number
+  colStart: number,
+  speed: number = WORM.speed
 ): WormBody => {
   const segs = [];
   for (let i = 0; i < segLen; i++) {
@@ -108,11 +109,11 @@ const makeWormBody = (
   // to the right lag from frame one — otherwise they collapse onto the oldest point until the buffer
   // fills. Trail index for link i is round(i*spacing/speed), so we need that many entries behind it.
   const trail = [];
-  const need = Math.min(WORM.trailLen, Math.ceil((segLen * WORM.spacing) / WORM.speed) + 1);
+  const need = Math.min(WORM.trailLen, Math.ceil((segLen * WORM.spacing) / speed) + 1);
   for (let k = 0; k < need; k++) {
-    trail.push({ x: hx - Math.cos(dir) * WORM.speed * k, y: hy - Math.sin(dir) * WORM.speed * k });
+    trail.push({ x: hx - Math.cos(dir) * speed * k, y: hy - Math.sin(dir) * speed * k });
   }
-  return { segs, hp, dir, turn: WORM.turnEvery, trail };
+  return { segs, hp, dir, speed, turn: WORM.turnEvery, trail };
 };
 
 /**
@@ -421,9 +422,9 @@ const stepWormBody = (s: GameState, w: WormBody, rng: Rng): void => {
     w.dir = toP + rng.range(-WORM.turnJitter, WORM.turnJitter);
   }
 
-  // steer current heading toward dir, then advance
-  let hx = head.x + Math.cos(w.dir) * WORM.speed;
-  let hy = head.y + Math.sin(w.dir) * WORM.speed;
+  // steer current heading toward dir, then advance (per-body speed: split worms move faster)
+  let hx = head.x + Math.cos(w.dir) * w.speed;
+  let hy = head.y + Math.sin(w.dir) * w.speed;
   // bounce off the arena edges (a margin in from the walls) so the worm stays on the page
   const pad = WORM.headR + s.cell * 0.5;
   const maxX = s.cols * s.cell - pad;
@@ -436,6 +437,16 @@ const stepWormBody = (s: GameState, w: WormBody, rng: Rng): void => {
     w.dir = -w.dir;
     hy = Math.min(maxY, Math.max(pad, hy));
   }
+  // bounce off solid terrain too (cardboard boxes + tape walls) — axis-separated reflection so the
+  // head deflects off whichever side it hit instead of burrowing through it.
+  if (solidAt(s, hx, head.y)) {
+    w.dir = Math.PI - w.dir;
+    hx = head.x; // don't enter the blocked cell this frame
+  }
+  if (solidAt(s, head.x, hy)) {
+    w.dir = -w.dir;
+    hy = head.y;
+  }
   head.x = hx;
   head.y = hy;
 
@@ -443,7 +454,7 @@ const stepWormBody = (s: GameState, w: WormBody, rng: Rng): void => {
   w.trail.unshift({ x: hx, y: hy });
   if (w.trail.length > WORM.trailLen) w.trail.pop();
   for (let i = 1; i < w.segs.length; i++) {
-    const idx = Math.min(w.trail.length - 1, Math.round((i * WORM.spacing) / WORM.speed));
+    const idx = Math.min(w.trail.length - 1, Math.round((i * WORM.spacing) / w.speed));
     const t = w.trail[idx]!;
     w.segs[i]!.x = t.x;
     w.segs[i]!.y = t.y;
@@ -475,11 +486,11 @@ const stepCrayonWorm = (s: GameState, boss: Boss, rng: Rng): void => {
 };
 
 /**
- * Damage the head of worm body `w` (the only weak point). At/below 0 hp a body that is still long
- * enough SPLITS into two shorter, softer worms (Larry Jr.); a too-short body simply dies. Returns the
- * post-hit body list to install back on the boss. Deterministic via the passed rng.
+ * Damage worm body `w` (a hit on ANY of its crayon links chips the whole body's shared hp). At/below
+ * 0 hp a body that is still long enough SPLITS into two shorter, softer — and FASTER — worms (Larry
+ * Jr.); a too-short body simply dies. Deterministic via the passed rng.
  */
-export const damageWormHead = (boss: Boss, w: WormBody, rng: Rng): void => {
+export const damageWorm = (boss: Boss, w: WormBody, rng: Rng): void => {
   w.hp -= 1;
   boss.hitFlash = 9;
   if (w.hp > 0) return;
@@ -487,15 +498,17 @@ export const damageWormHead = (boss: Boss, w: WormBody, rng: Rng): void => {
   const i = boss.worms.indexOf(w);
   if (i < 0) return;
   if (w.segs.length >= WORM.minSplitSegs) {
-    // cut the chain in two; each half becomes its own worm heading apart, with ~half the hp
+    // cut the chain in two; each half becomes its own worm heading apart, with ~half the hp and a
+    // SPEED BUMP over its parent (capped) — the more it splits, the twitchier the swarm gets.
     const mid = Math.floor(w.segs.length / 2);
     const front = w.segs.slice(0, mid);
     const back = w.segs.slice(mid);
     const half = Math.max(1, Math.ceil(WORM.startSegs / 4));
+    const childSpeed = Math.min(WORM.maxSpeed, w.speed * WORM.speedSplitGain);
     const fh = front[0]!;
     const bh = back[0]!;
-    const a = makeWormBody(fh.x, fh.y, rng.range(0, Math.PI * 2), front.length, half, 0);
-    const b = makeWormBody(bh.x, bh.y, rng.range(0, Math.PI * 2), back.length, half, mid);
+    const a = makeWormBody(fh.x, fh.y, rng.range(0, Math.PI * 2), front.length, half, 0, childSpeed);
+    const b = makeWormBody(bh.x, bh.y, rng.range(0, Math.PI * 2), back.length, half, mid, childSpeed);
     boss.worms.splice(i, 1, a, b);
   } else {
     // too short to split — this worm dies

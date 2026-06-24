@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, advanceRoom, takeOffer, loadCurrentRoom } from './state';
 import { buildInfiniteSection, INFINITE_STAGES } from './gen';
-import { foeCountInfinite } from './foes';
+import { infiniteBudget } from './foes';
+import { makeRng } from './rng';
 import { Mode, Phase, RoomKind } from './types';
 import { PLAYER } from './constants';
 
@@ -49,9 +50,10 @@ describe('Infinite Notebook generation', () => {
     expect(g.state.dungeon.floors.length).toBe(2); // which was generated on demand
   });
 
-  it('later sections spawn more enemies (escalating difficulty)', () => {
-    expect(foeCountInfinite(1, 0)).toBeGreaterThan(foeCountInfinite(0, 0));
-    expect(foeCountInfinite(3, 5)).toBeGreaterThan(foeCountInfinite(1, 5));
+  it('later sections carry a bigger difficulty budget (escalating difficulty)', () => {
+    // same rng seed isolates the per-section ramp from the random in-band roll
+    expect(infiniteBudget(1, makeRng(5))).toBeGreaterThan(infiniteBudget(0, makeRng(5)));
+    expect(infiniteBudget(3, makeRng(9))).toBeGreaterThan(infiniteBudget(1, makeRng(9)));
   });
 });
 

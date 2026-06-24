@@ -27,7 +27,7 @@ import {
 } from './constants';
 import { generateDungeon, buildInfiniteSection } from './gen';
 import { buildRoom, clearPocket } from './world';
-import { spawnFoes, foeCount, foeCountInfinite } from './foes';
+import { spawnFoes, floorBudget, infiniteBudget } from './foes';
 import { spawnBoss } from './boss';
 import { stampSerializedRoom } from './ugc';
 import { roomFloor } from '../room';
@@ -146,8 +146,8 @@ export const loadCurrentRoom = (game: Game): void => {
     clearPocket(s, s.player.x, s.player.y, 1); // never spawn inside a wall
     s.phase = Phase.Playing;
   } else if (s.mode === Mode.Infinite) {
-    // INFINITE enemy stage: full enemy roster, escalating count by section. (No community injection.)
-    spawnFoes(s, game.rng, 3, foeCountInfinite(plan.difficulty ?? 0, s.roomIndex));
+    // INFINITE enemy stage: full enemy roster, escalating DIFFICULTY by section. (No community injection.)
+    spawnFoes(s, game.rng, 3, infiniteBudget(plan.difficulty ?? 0, game.rng));
     s.phase = Phase.Playing;
   } else {
     // Daily enemy room: deterministically maybe swap in a community-authored room (design §10B).
@@ -160,7 +160,7 @@ export const loadCurrentRoom = (game: Game): void => {
       const picked = forThisFloor[game.rng.int(forThisFloor.length)]!;
       stampSerializedRoom(s, picked.data, picked.author, game.rng);
     } else {
-      spawnFoes(s, game.rng, s.floor, foeCount(s.floor, s.roomIndex));
+      spawnFoes(s, game.rng, s.floor, floorBudget(s.floor, game.rng));
     }
     s.phase = Phase.Playing;
   }
@@ -283,7 +283,7 @@ export const takeOffer = (game: Game, offer: Offer): void => {
   const s = game.state;
   const p = s.player;
   if (offer.type === 'heal') {
-    p.hp = Math.min(PLAYER.startHp, p.hp + 1); // regen 1, capped at the max (3)
+    p.hp = Math.min(PLAYER.startHp, p.hp + 1); // regen 1, capped at the max (5)
   } else if (offer.type === 'stat') {
     p.stats[offer.stat] = (p.stats[offer.stat] ?? 0) + 1;
   } else if (!p.pens.includes(offer.pen)) {
