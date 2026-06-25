@@ -69,6 +69,7 @@ export const App = () => {
 
     if (mode === null) return; // mode menu showing — don't boot a game yet
     const infinite = mode === Mode.Infinite;
+    const daily = mode === Mode.Daily; // only the real Daily run submits to the leaderboard
     // the community pool the run was played against — needed verbatim for the server's ink re-sim
     let playedPool: { author: string; data: string }[] = [];
 
@@ -86,8 +87,10 @@ export const App = () => {
           /* offline / not in a post — ink simply isn't banked this run */
         }
       })();
-      // Infinite Notebook is a personal endless run — no daily leaderboard submission.
-      if (infinite) return;
+      // Only the real Daily run goes to the leaderboard (Infinite is personal; CoverTest is a temp
+      // tuning mode). Both still bank ink above — harmless, and CoverTest can't earn the badge
+      // (bankRun only marks it for Mode.Daily).
+      if (!daily) return;
       void (async () => {
         try {
           const res = await trpc.leaderboard.submit.mutate({
@@ -282,6 +285,13 @@ const ModeMenu = ({ onPick, onShop }: { onPick: (m: ModeId) => void; onShop: () 
           <span className="menu-mode-name">Infinite Notebook</span>
           <span className="menu-mode-desc">
             9 stages, a boss, then a reward — repeating forever &amp; getting harder. how deep can you go?
+          </span>
+        </button>
+        {/* TEMPORARY test mode — drop straight onto The Cover vs. the Student. Remove after testing. */}
+        <button className="menu-mode" onClick={() => onPick(Mode.CoverTest)}>
+          <span className="menu-mode-name">⚠ The Cover (test)</span>
+          <span className="menu-mode-desc">
+            straight to the Student bullet-hell — for tuning only, no leaderboard
           </span>
         </button>
       </div>

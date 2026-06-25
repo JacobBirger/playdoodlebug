@@ -257,10 +257,13 @@ export const createGame = (
   mode: ModeId = Mode.Daily
 ): Game => {
   // Daily: the fixed 4-page dungeon. Infinite: start with just section 0; more are appended on advance.
+  // CoverTest (TEMPORARY): a single Cover room — drop straight onto The Cover vs. the Student.
   const dungeon: Dungeon =
     mode === Mode.Infinite
       ? { seed, floors: [buildInfiniteSection((seed ^ 0x9e3779b1) >>> 0, 0)] }
-      : generateDungeon(seed);
+      : mode === Mode.CoverTest
+        ? { seed, floors: [{ surface: 3, rooms: [{ kind: RoomKind.Cover, seed }] }] }
+        : generateDungeon(seed);
   const state: GameState = {
     seed,
     mode,

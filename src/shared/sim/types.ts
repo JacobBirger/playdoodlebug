@@ -325,6 +325,8 @@ export type RoomKindId = (typeof RoomKind)[keyof typeof RoomKind];
 export const Mode = {
   Daily: 0,
   Infinite: 1, // "infinite notebook": 9 stages → boss → item room, repeating & escalating forever
+  CoverTest: 2, // TEMPORARY (testing): drop straight onto The Cover vs. the Student, skipping the run.
+  //                Not a real mode — for tuning the bullet-hell; expected to be removed after testing.
 } as const;
 export type ModeId = (typeof Mode)[keyof typeof Mode];
 
