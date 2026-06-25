@@ -18,9 +18,8 @@ export type InputController = {
   /** true once the player has used touch this session — gates the on-screen mobile controls so they
    *  never show on desktop (where mouse/keyboard drive). */
   touchActive: () => boolean;
-  /** live right-side FIRE pad state for its on-screen hint: where the aim finger is and whether it's
-   *  firing (mobile), or null when no aim finger is down. */
-  fireStick: () => { x: number; y: number; firing: boolean } | null;
+  /** whether the right-side FIRE button is currently held (mobile) — drives its pressed render state. */
+  firing: () => boolean;
   detach: () => void;
 };
 
@@ -99,8 +98,9 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
         moveDX = 0;
         moveDY = 0;
       } else if (aimId === null) {
+        // the right finger is now a FIRE BUTTON only — the turret follows the hull (aimLock), so we
+        // don't aim from this finger; holding it down just fires.
         aimId = t.identifier;
-        mapPointer(t.clientX, t.clientY);
         touchFiring = true;
       }
     }
@@ -113,9 +113,8 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
       if (t.identifier === moveId) {
         moveDX = t.clientX - moveOX;
         moveDY = t.clientY - moveOY;
-      } else if (t.identifier === aimId) {
-        mapPointer(t.clientX, t.clientY);
       }
+      // the aim finger no longer steers a turret — moving it does nothing (it's a held fire button)
     }
     e.preventDefault();
   };
@@ -177,6 +176,9 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
         // server replay (ink anti-cheat). Aim only feeds atan2 — pixel precision is imperceptible.
         aimX: Math.round(aimX),
         aimY: Math.round(aimY),
+        // MOBILE: once the player has used touch, the turret locks to the hull facing (they aim by
+        // steering and fire with the button). Desktop never sets this, so the mouse keeps free aim.
+        aimLock: touchEverUsed,
       };
       swapLatched = false;
       restartLatched = false;
@@ -200,12 +202,7 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
       };
     },
     touchActive: () => touchEverUsed,
-    fireStick: () => {
-      // the aim finger drives the right-side FIRE pad. aimX/aimY are already in canvas pixels (see
-      // mapPointer), so the hint draws right where the finger is. null when no aim finger is down.
-      if (aimId === null) return null;
-      return { x: aimX, y: aimY, firing: touchFiring };
-    },
+    firing: () => touchFiring,
     detach: () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

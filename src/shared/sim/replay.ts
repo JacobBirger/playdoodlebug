@@ -36,7 +36,8 @@ export type ReplayHeader = {
 
 export type Replay = ReplayHeader & { inputs: Input[] };
 
-const PICK_SHIFT = 8; // pick (0..3) packed above the 8 button bits
+const PICK_SHIFT = 8; // pick (0..3) packed in bits 8-9, above the 8 button bits
+const AIMLOCK_BIT = 1 << 10; // MOBILE turret-follows-hull flag, above the pick bits
 
 const packInput = (i: Input): number => {
   let m = 0;
@@ -49,6 +50,7 @@ const packInput = (i: Input): number => {
   if (i.restart) m |= 64;
   if (i.reload) m |= 128;
   m |= (i.pick & 3) << PICK_SHIFT;
+  if (i.aimLock) m |= AIMLOCK_BIT;
   return m;
 };
 
@@ -65,6 +67,7 @@ const unpackInput = (m: number, aimX: number, aimY: number): Input => ({
   pick: ((m >> PICK_SHIFT) & 3) as Input['pick'],
   aimX,
   aimY,
+  aimLock: (m & AIMLOCK_BIT) !== 0,
 });
 
 /** Two inputs encode identically (button mask + integer aim) — used to run-length compress. */

@@ -227,45 +227,36 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
       ctx.restore();
     }
 
-    // right-side FIRE pad (mobile only). On touch devices we show it so the control is discoverable:
-    // a faint anchored "FIRE" ring sitting in the lower-right while idle, and a solid ring + crosshair
-    // tracking the finger while it aims/fires. Never shown on desktop (gated on touchActive()).
+    // right-side FIRE button (mobile only). The turret follows the hull (you aim by steering), so the
+    // right half is a dedicated fire button — drawn fixed in the lower-right, pressed-in while held.
+    // Tapping anywhere in the right half fires, so the button is the visible affordance for that zone.
+    // Never shown on desktop (gated on touchActive()).
     if (input.touchActive()) {
-      const fire = input.fireStick();
+      const held = input.firing();
+      const bx = canvas.width * 0.82;
+      const by = canvas.height * 0.74;
+      const rad = 40;
       ctx.save();
-      if (!fire) {
-        // idle: a faint hint anchored in the lower-right quadrant (the "tap this half to fire" zone)
-        const hx = canvas.width * 0.78;
-        const hy = canvas.height * 0.72;
-        ctx.globalAlpha = 0.22;
-        ctx.strokeStyle = '#d2503e'; // margin red — the "fire" colour
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(hx, hy, 34, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = '#d2503e';
-        ctx.font = '13px "Patrick Hand"';
-        ctx.textAlign = 'center';
-        ctx.fillText('FIRE', hx, hy + 4);
-        ctx.textAlign = 'left';
-      } else {
-        // active: a ring + crosshair where the aim finger is, brighter while actually firing
-        ctx.globalAlpha = fire.firing ? 0.6 : 0.35;
-        ctx.strokeStyle = '#d2503e';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(fire.x, fire.y, 30, 0, Math.PI * 2);
-        ctx.stroke();
-        // crosshair
-        ctx.beginPath();
-        ctx.moveTo(fire.x - 12, fire.y);
-        ctx.lineTo(fire.x + 12, fire.y);
-        ctx.moveTo(fire.x, fire.y - 12);
-        ctx.lineTo(fire.x, fire.y + 12);
-        ctx.stroke();
-      }
-      ctx.restore();
+      ctx.globalAlpha = held ? 0.55 : 0.28;
+      ctx.fillStyle = '#d2503e'; // margin red — the "fire" colour
+      ctx.beginPath();
+      ctx.arc(bx, by, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = held ? 0.9 : 0.5;
+      ctx.strokeStyle = '#d2503e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(bx, by, rad, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.globalAlpha = 1;
+      ctx.fillStyle = '#f3efe1'; // paper, for the label
+      ctx.font = '16px "Gloria Hallelujah"';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FIRE', bx, by + 1);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.restore();
     }
     raf = requestAnimationFrame(frame);
   };

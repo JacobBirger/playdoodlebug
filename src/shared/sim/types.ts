@@ -388,6 +388,10 @@ export type Input = {
   /** aim point in world pixels */
   aimX: number;
   aimY: number;
+  /** MOBILE: lock the turret to the hull facing (the gun points wherever the tank is driving), so the
+   *  player aims by steering and fires with a button. When true the sim ignores aimX/aimY and sets the
+   *  turret = hull angle. Held (not edge-triggered). Desktop leaves it false (mouse aims freely). */
+  aimLock: boolean;
 };
 
 export const emptyInput = (): Input => ({
@@ -402,6 +406,7 @@ export const emptyInput = (): Input => ({
   pick: 0,
   aimX: 0,
   aimY: 0,
+  aimLock: false,
 });
 
 /** Phase the run is in (drives gating + render overlays). */

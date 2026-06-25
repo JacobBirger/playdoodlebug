@@ -28,6 +28,7 @@ const scriptedInputs = (frames: number): Input[] => {
       pick: i % 37 === 0 ? 1 : 0,
       aimX: Math.round(r.range(0, COLS * CELL)),
       aimY: Math.round(r.range(0, ROWS * CELL)),
+      aimLock: i % 17 === 0, // exercise the mobile turret-lock bit through the round-trip
     });
   }
   return out;
@@ -89,6 +90,7 @@ describe('replay encode/decode', () => {
       pick: 0 as const,
       aimX: 100,
       aimY: 100,
+      aimLock: false,
     }));
     const enc = encodeReplay(header(still.length), still);
     expect(enc.split(',').length).toBe(1); // one RLE run for 600 identical frames

@@ -324,7 +324,10 @@ const updatePlayer = (s: GameState, rng: Rng, input: Input): void => {
   // record actual per-frame velocity (after wall sliding) so smart foes can lead their shots
   p.pvx = p.x - px0;
   p.pvy = p.y - py0;
-  p.tang = Math.atan2(input.aimY - p.y, input.aimX - p.x);
+  // MOBILE: with aimLock the turret tracks the hull (gun points where you drive; you fire with a
+  // button). p.ang holds its last value while stopped, so the gun keeps its heading. Otherwise the
+  // turret aims at the pointer (desktop mouse / twin-stick).
+  p.tang = input.aimLock ? p.ang : Math.atan2(input.aimY - p.y, input.aimX - p.x);
   applyTerrainToPlayer(s, rng);
 };
 

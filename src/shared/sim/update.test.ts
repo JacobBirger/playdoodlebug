@@ -31,6 +31,7 @@ const scriptedInputs = (frames: number): Input[] => {
       pick: i % 37 === 0 ? 1 : 0,
       aimX: r.range(0, COLS * CELL),
       aimY: r.range(0, ROWS * CELL),
+      aimLock: false,
     });
   }
   return out;
