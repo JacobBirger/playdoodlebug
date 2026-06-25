@@ -15,6 +15,12 @@ export type InputController = {
   started: () => boolean;
   /** live virtual move-stick state for an on-screen hint (mobile), or null when inactive */
   touchStick: () => { ox: number; oy: number; dx: number; dy: number } | null;
+  /** true once the player has used touch this session — gates the on-screen mobile controls so they
+   *  never show on desktop (where mouse/keyboard drive). */
+  touchActive: () => boolean;
+  /** live right-side FIRE pad state for its on-screen hint: where the aim finger is and whether it's
+   *  firing (mobile), or null when no aim finger is down. */
+  fireStick: () => { x: number; y: number; firing: boolean } | null;
   detach: () => void;
 };
 
@@ -39,6 +45,7 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   let moveDY = 0;
   let aimId: number | null = null;
   let touchFiring = false;
+  let touchEverUsed = false; // true once any touch lands — gates the on-screen mobile controls
 
   const onKeyDown = (e: KeyboardEvent): void => {
     const k = e.key.toLowerCase();
@@ -83,6 +90,7 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
   };
 
   const onTouchStart = (e: TouchEvent): void => {
+    touchEverUsed = true;
     for (const t of Array.from(e.changedTouches)) {
       if (isLeftHalf(t.clientX) && moveId === null) {
         moveId = t.identifier;
@@ -190,6 +198,13 @@ export const attachInput = (canvas: HTMLCanvasElement): InputController => {
         dx: Math.cos(a) * clamp * scale,
         dy: Math.sin(a) * clamp * scale,
       };
+    },
+    touchActive: () => touchEverUsed,
+    fireStick: () => {
+      // the aim finger drives the right-side FIRE pad. aimX/aimY are already in canvas pixels (see
+      // mapPointer), so the hint draws right where the finger is. null when no aim finger is down.
+      if (aimId === null) return null;
+      return { x: aimX, y: aimY, firing: touchFiring };
     },
     detach: () => {
       window.removeEventListener('keydown', onKeyDown);
