@@ -193,6 +193,8 @@ export const CRUMPLE = {
 export const INKLING = {
   /** flee speed (px/frame) */
   speed: 2.25,
+  /** body radius (px) — a bigger, rounder ink-blot than the standard grunt (FOE.radius is 13) */
+  radius: 20,
   /** only shoots when the player is within this many cells */
   fireRange: 3,
   /** frames between shots while cornered */
@@ -208,7 +210,7 @@ export const INKLING = {
  */
 export const PAPERCLIP = {
   /** hop speed (px/frame) while skittering */
-  speed: 3.2,
+  speed: 2.2,
   /** frames between re-rolling a new random hop heading (min + rng up to range) */
   hopMin: 12,
   hopRange: 8,

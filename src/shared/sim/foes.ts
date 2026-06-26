@@ -83,7 +83,8 @@ export const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe =>
   kind,
   x,
   y,
-  r: FOE.radius,
+  r: kind === FoeKind.Inkling ? INKLING.radius : FOE.radius, // the ink-blot is a bigger, rounder target
+
   ang: rng.range(0, Math.PI * 2),
   dir: rng.range(0, Math.PI * 2),
   turn: 0,

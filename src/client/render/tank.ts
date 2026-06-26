@@ -470,13 +470,15 @@ export const drawFoe = (
       break;
     }
     case FoeKind.Inkling: {
-      // a tiny timid ink-blot: a small dark splat with two big worried eyes (it's running away).
+      // a timid ink-blot: a dark splat with two big worried eyes (it's running away). Sized to f.r so
+      // it stays a round blob whatever the radius — the old shape was tuned around a base of 8.
+      const k = f.r / 8; // scale factor vs. the original size
       ctx.fillStyle = PALETTE.ink;
       ctx.beginPath();
       const il = 8;
       for (let i = 0; i <= il; i++) {
         const a = (i / il) * Math.PI * 2;
-        const rr = 8 + Math.sin(a * 4 + f.phase) * 2;
+        const rr = (8 + Math.sin(a * 4 + f.phase) * 2) * k;
         const px = Math.cos(a) * rr;
         const py = Math.sin(a) * rr;
         if (i === 0) ctx.moveTo(px, py);
@@ -487,13 +489,13 @@ export const drawFoe = (
       // worried white eyes
       ctx.fillStyle = PALETTE.paper;
       ctx.beginPath();
-      ctx.arc(2, -2, 2.6, 0, Math.PI * 2);
-      ctx.arc(-3, -1, 2.2, 0, Math.PI * 2);
+      ctx.arc(2 * k, -2 * k, 2.6 * k, 0, Math.PI * 2);
+      ctx.arc(-3 * k, -1 * k, 2.2 * k, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = PALETTE.ink;
       ctx.beginPath();
-      ctx.arc(2.6, -2, 1.1, 0, Math.PI * 2);
-      ctx.arc(-2.6, -1, 1.1, 0, Math.PI * 2);
+      ctx.arc(2.6 * k, -2 * k, 1.1 * k, 0, Math.PI * 2);
+      ctx.arc(-2.6 * k, -1 * k, 1.1 * k, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
