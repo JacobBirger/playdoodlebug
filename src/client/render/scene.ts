@@ -202,7 +202,7 @@ export const renderScene = (
   }
 
   // boss (under foes/player so adds read on top)
-  if (s.boss && !s.boss.dead) drawBoss(ctx, b, s.boss, w, h);
+  if (s.boss && !s.boss.dead) drawBoss(ctx, b, s.boss, w, h, s.player.x, s.player.y);
 
   // foes
   for (const f of s.foes) drawFoe(ctx, b, f, s.player.x, s.player.y);

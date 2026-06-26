@@ -642,3 +642,7 @@ export const MARGIN_CELLS = 1.5;
 export const MARGIN_HALF_WIDTH = 7;
 /** The floor surface on which the margin is electrified (Detention, design §5). */
 export const MARGIN_SURFACE = 1;
+
+/** ENDGAME: the surface index for THE COVER — the notebook's marble composition cover (drawPaper
+ *  renders the black-and-white marble pattern + the ruled label for this surface, not graph paper). */
+export const COVER_SURFACE = 4;

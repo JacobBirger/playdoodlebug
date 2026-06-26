@@ -19,7 +19,7 @@ import {
   type PactOffer,
   type RoomPlan,
 } from './types';
-import { PACT } from './constants';
+import { PACT, COVER_SURFACE } from './constants';
 
 /** Exact enemy-room ramp, design §5. Index = floor. */
 export const ENEMY_ROOMS_PER_FLOOR = [5, 7, 9, 11] as const;
@@ -95,7 +95,7 @@ const buildFloor = (rng: Rng, surface: number, enemyRooms: number, floor: number
   // through the Cover tear, which opens only with the full pencil — without it the run ends at Won
   // after the boss (advanceRoom skips this room). See state.ts advanceRoom / updateExit.
   if (floor === FLOOR_COUNT - 1) {
-    rooms.push({ kind: RoomKind.Cover, seed: rng.int(0xffffffff) >>> 0 });
+    rooms.push({ kind: RoomKind.Cover, seed: rng.int(0xffffffff) >>> 0, surface: COVER_SURFACE });
   }
   return { surface, rooms };
 };

@@ -24,6 +24,7 @@ import {
   PENCIL_CLIP_BASE,
   PACT,
   LAMINATION_LAYERS,
+  COVER_SURFACE,
   SCORCH,
   clipSize,
   usesMagazine,
@@ -262,7 +263,7 @@ export const createGame = (
     mode === Mode.Infinite
       ? { seed, floors: [buildInfiniteSection((seed ^ 0x9e3779b1) >>> 0, 0)] }
       : mode === Mode.CoverTest
-        ? { seed, floors: [{ surface: 3, rooms: [{ kind: RoomKind.Cover, seed }] }] }
+        ? { seed, floors: [{ surface: COVER_SURFACE, rooms: [{ kind: RoomKind.Cover, seed, surface: COVER_SURFACE }] }] }
         : generateDungeon(seed);
   const state: GameState = {
     seed,

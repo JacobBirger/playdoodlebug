@@ -260,43 +260,79 @@ const drawDiceTower = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void
   }
 };
 
-const drawMonument = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
-  // a pristine graphite "ideal tank" statue. DORMANT (boss.stage > 0): drawn in clean pencil grey on
-  // a little plinth, with chips taken out as it's shot toward waking. AWAKE: the plinth is gone and it
-  // reads as a hard graphite tank-boss aiming at the player.
+const drawMonument = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  boss: Boss,
+  aimAtX: number,
+  aimAtY: number
+): void => {
+  // THE MONUMENT is the player's TANK MODEL, drawn big in graphite — same parts + render order as
+  // drawTank (treads → hull → barrel → turret cap), just scaled up. DORMANT (boss.stage > 0): an
+  // "ideal tank" statue on a plinth with a sparkle, turret resting forward. AWAKE: it wanders like the
+  // tank enemy (boss.phase = hull facing) and its turret tracks the player.
   const dormant = boss.stage > 0;
+  const S = 1.7; // scale over the player tank
+  const ink = PALETTE.ink;
+  const body = boss.hitFlash > 0 ? '#ffffff' : PALETTE.graphite;
+  // hull faces boss.phase while awake; rests facing down (toward the player) as a statue
+  const hullAng = dormant ? Math.PI / 2 : boss.phase;
+  // turret aims at the player when awake; rests aligned with the hull while dormant
+  const turAng = dormant ? hullAng : Math.atan2(aimAtY - boss.y, aimAtX - boss.x);
+
+  if (dormant) {
+    // a plinth under the statue (world-aligned, not hull-rotated)
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    ctx.fillStyle = PALETTE.tape;
+    ctx.fillRect(-30 * 1, 24, 60, 9);
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 1.8;
+    wrect(ctx, b, -30, 24, 60, 9, 1.6);
+    ctx.restore();
+  }
+
+  // ── hull (rotated to the hull facing) — treads + body, same shapes as drawTank × S ──
   ctx.save();
   ctx.translate(boss.x, boss.y);
-  if (dormant) {
-    // plinth under the statue
-    ctx.fillStyle = PALETTE.tape;
-    ctx.fillRect(-26, 16, 52, 8);
-    ctx.strokeStyle = PALETTE.graphite;
-    ctx.lineWidth = 1.6;
-    wrect(ctx, b, -26, 16, 52, 8, 1.4);
-  }
-  // hull — graphite (whitens on hit)
-  ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : PALETTE.graphite;
-  ctx.fillRect(-22, -16, 44, 32);
-  ctx.strokeStyle = PALETTE.ink;
-  ctx.lineWidth = 2.6;
-  wrect(ctx, b, -22, -16, 44, 32, 2);
-  // turret + barrel (aimed up-ish while dormant; the awake step keeps it lively via boss drift)
-  ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : PALETTE.graphite;
+  ctx.rotate(hullAng);
+  ctx.fillStyle = '#3a3a3a';
+  for (const sy of [-12, 8]) ctx.fillRect(-15 * S, sy * S, 30 * S, 6 * S);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2 * S;
+  for (const sy of [-12, 8]) wrect(ctx, b, -15 * S, sy * S, 30 * S, 6 * S, 1);
+  ctx.fillStyle = body;
+  ctx.fillRect(-13 * S, -10 * S, 26 * S, 20 * S);
+  ctx.lineWidth = 2.4 * S;
+  ctx.strokeStyle = ink;
+  wrect(ctx, b, -13 * S, -10 * S, 26 * S, 20 * S, 1.6);
+  ctx.restore();
+
+  // ── turret barrel (rotated to the aim) ──
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+  ctx.rotate(turAng);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 4 * S;
+  wline(ctx, b, 0, 0, 20 * S, 0, 1.2);
+  ctx.restore();
+
+  // ── turret base cap ──
+  ctx.lineWidth = 2 * S;
+  ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.arc(0, 0, 9, 0, Math.PI * 2);
+  ctx.arc(boss.x, boss.y, 7 * S, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = PALETTE.ink;
-  ctx.lineWidth = 3;
-  wline(ctx, b, 0, 0, 0, -22, 1.4);
-  // "ideal" sparkle while dormant; wake-chips as it's shot
+  ctx.strokeStyle = ink;
+  wcircle(ctx, b, boss.x, boss.y, 7 * S, 1);
+
+  // dormant: an "ideal" sparkle on the hull (cosmetic), wiped away as it wakes
   if (dormant) {
     ctx.strokeStyle = PALETTE.paper;
-    ctx.lineWidth = 1.4;
-    wline(ctx, b, 10, -10, 14, -14, 1);
-    wline(ctx, b, 12, -12, 12, -12, 1);
+    ctx.lineWidth = 1.6;
+    wline(ctx, b, boss.x + 14, boss.y - 14, boss.x + 20, boss.y - 20, 1);
+    wline(ctx, b, boss.x + 20, boss.y - 14, boss.x + 14, boss.y - 20, 1);
   }
-  ctx.restore();
 };
 
 const drawStudent = (ctx: CanvasRenderingContext2D, b: Boil, boss: Boss): void => {
@@ -363,7 +399,10 @@ export const drawBoss = (
   b: Boil,
   boss: Boss,
   w: number,
-  h: number
+  h: number,
+  /** player position — the Monument's turret tracks it (other bosses ignore it). Defaults to centre. */
+  playerX = w / 2,
+  playerY = h / 2
 ): void => {
   switch (boss.kind) {
     case BossKind.Blot:
@@ -388,7 +427,7 @@ export const drawBoss = (
       drawDiceTower(ctx, b, boss);
       break;
     case BossKind.Monument:
-      drawMonument(ctx, b, boss);
+      drawMonument(ctx, b, boss, playerX, playerY);
       break;
     case BossKind.Student:
       drawStudent(ctx, b, boss);

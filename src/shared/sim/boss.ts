@@ -9,7 +9,7 @@
  *   floor 4 — THE HAND: draws reinforcements, erases your cover, scribbles you out — the reveal.
  */
 import type { Rng } from './rng';
-import { BOSS_BASE_HP, WORM, THREE_RS, DICE_TOWER, MONUMENT, STUDENT, foeBaseHp } from './constants';
+import { BOSS_BASE_HP, FOE, WORM, THREE_RS, DICE_TOWER, MONUMENT, STUDENT, foeBaseHp } from './constants';
 import {
   Boss,
   BossKind,
@@ -218,15 +218,15 @@ export const spawnMonument = (s: GameState, rng: Rng): void => {
     hp: MONUMENT.hp,
     maxHp: MONUMENT.hp,
     stage: MONUMENT.wakeHits, // wake-hits remaining; 0 ⇒ awake
-    phase: 0,
+    phase: Math.PI / 2, // hull faces down (toward the player's arena) while it's a statue
     fire: MONUMENT.fire,
     hitFlash: 0,
     flameCd: 0,
     turrets: [],
     facets: [],
     worms: [],
-    field: 0,
-    dir: 0,
+    field: 1, // wander re-roll timer — ticks to 0 on the first awake frame to pick a heading
+    dir: Math.PI / 2,
     dead: false,
   };
   s.boss = boss;
@@ -592,26 +592,46 @@ export const damageWorm = (boss: Boss, w: WormBody, rng: Rng, amount = 1): void 
   if (boss.worms.length === 0) boss.dead = true;
 };
 
-const stepMonument = (s: GameState, boss: Boss): void => {
+const stepMonument = (s: GameState, boss: Boss, rng: Rng): void => {
   // DORMANT: a still statue — it neither moves nor fires until woken (wake hits land in hitBoss).
   if (boss.stage > 0) return;
-  // AWAKE: a spread-shot tank-boss. It strafes gently perpendicular to the player (reads as a tank
-  // sidestepping) and fires a 3-shot spread aimed at the player on a timer.
+  // AWAKE: it behaves like the tank ENEMY (a RedTank-style wanderer) — just big, and it fires a
+  // 3-shot spread instead of one. boss.dir = wander heading (re-rolled on a timer), boss.phase = the
+  // hull facing eased toward travel (the tank-feel; the renderer reads it), boss.field = re-roll timer.
   const p = s.player;
   const toP = Math.atan2(p.y - boss.y, p.x - boss.x);
-  // strafe around the player: move along the tangent, drifting slightly inward so it stays engaged
-  boss.phase += 0.02;
-  const strafe = toP + Math.PI / 2;
-  boss.x += Math.cos(strafe) * MONUMENT.driftSpeed * Math.sin(boss.phase);
-  boss.y += Math.sin(strafe) * MONUMENT.driftSpeed * Math.sin(boss.phase);
-  // keep it inside the upper arena
-  const pad = boss.r + s.cell;
-  boss.x = Math.max(pad, Math.min(s.cols * s.cell - pad, boss.x));
-  boss.y = Math.max(pad, Math.min(s.rows * s.cell * 0.6, boss.y));
+
+  // wander: periodically pick a new random heading (same cadence/feel as the RedTank grunt)
+  boss.field--;
+  if (boss.field <= 0) {
+    boss.dir = rng.range(0, Math.PI * 2);
+    boss.field = 40 + rng.range(0, 60);
+  }
+  let nx = boss.x + Math.cos(boss.dir) * MONUMENT.driftSpeed;
+  let ny = boss.y + Math.sin(boss.dir) * MONUMENT.driftSpeed;
+  // bounce off the arena bounds (and a solid cell) instead of grinding into them, then keep clear
+  const pad = boss.r + s.cell * 0.5;
+  if (nx < pad || nx > s.cols * s.cell - pad) {
+    boss.dir = Math.PI - boss.dir;
+    nx = boss.x;
+  }
+  if (ny < pad || ny > s.rows * s.cell - pad) {
+    boss.dir = -boss.dir;
+    ny = boss.y;
+  }
+  if (!solidAt(s, nx, ny)) {
+    boss.x = nx;
+    boss.y = ny;
+  } else {
+    boss.dir = rng.range(0, Math.PI * 2); // nudged into a box — pick a fresh heading next frame
+  }
+  // ease the hull facing toward the travel direction (the same tank-feel the player + RedTank have)
+  boss.phase += (((boss.dir - boss.phase + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * FOE.turnLerp;
+
+  // fire a 3-shot spread toward the player on a timer (the turret tracks the player — see drawMonument)
   boss.fire--;
   if (boss.fire <= 0) {
     boss.fire = MONUMENT.fire;
-    // shots fanned across MONUMENT.spread, centred on the aim at the player
     const n: number = MONUMENT.spreadShots;
     for (let i = 0; i < n; i++) {
       const t = n > 1 ? i / (n - 1) - 0.5 : 0; // -0.5..0.5 across the cone
@@ -728,7 +748,7 @@ export const stepBoss = (s: GameState, rng: Rng): void => {
       stepDiceTower(s, boss, rng);
       break;
     case BossKind.Monument:
-      stepMonument(s, boss);
+      stepMonument(s, boss, rng);
       break;
     case BossKind.Student:
       stepStudent(s, boss);
