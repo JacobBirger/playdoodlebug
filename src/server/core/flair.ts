@@ -8,13 +8,14 @@ import { getReachedCover } from './cover';
 
 type Rank = { minDepth: number; text: string; bg: string };
 
-// deepest first so we can pick the highest earned rank
+// deepest first so we can pick the highest earned rank. Thresholds track the per-floor cumulative
+// depth of the 5/6/6/7 ramp (floors clear at depth 5 / 11 / 17 / 24), so the top rank = a full clear.
 const RANKS: Rank[] = [
-  { minDepth: 32, text: 'Field Marshal ✶✶✶✶', bg: '#d2503e' },
-  { minDepth: 24, text: 'General ✶✶✶', bg: '#c99a5b' },
-  { minDepth: 16, text: 'Colonel ✶✶', bg: '#8a6536' },
-  { minDepth: 9, text: 'Captain ✶', bg: '#46603a' },
-  { minDepth: 4, text: 'Sergeant', bg: '#5a5a5a' },
+  { minDepth: 24, text: 'Field Marshal ✶✶✶✶', bg: '#d2503e' },
+  { minDepth: 17, text: 'General ✶✶✶', bg: '#c99a5b' },
+  { minDepth: 11, text: 'Colonel ✶✶', bg: '#8a6536' },
+  { minDepth: 7, text: 'Captain ✶', bg: '#46603a' },
+  { minDepth: 3, text: 'Sergeant', bg: '#5a5a5a' },
   { minDepth: 1, text: 'Private', bg: '#aebfdc' },
 ];
 

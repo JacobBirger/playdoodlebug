@@ -20,7 +20,7 @@ describe('dungeon generation', () => {
     expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
   });
 
-  it('has 4 floors with the exact 5/7/9/11 enemy-room ramp + 1 Barracks + 1 Boss each (+ Altar on 0 & 2)', () => {
+  it('has 4 floors with the exact 5/6/6/7 enemy-room ramp + 1 Barracks + 1 Boss each (+ Altar on 0 & 2)', () => {
     const d = generateDungeon(7);
     expect(d.floors.length).toBe(FLOOR_COUNT);
     d.floors.forEach((floor, i) => {

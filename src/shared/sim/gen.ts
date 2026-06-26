@@ -2,7 +2,7 @@
  * Seeded dungeon generation. Produces the WHOLE run up-front from a single seed so that two clients
  * with the same seed get byte-identical dungeons (the Daily Doodle promise, design §10A).
  *
- * Structure per the design (§5): 4 floors with 5 / 7 / 9 / 11 enemy rooms, each floor with one
+ * Structure per the design (§5): 4 floors with 5 / 6 / 6 / 7 enemy rooms, each floor with one
  * Barracks (§9) before a Boss room that gates the next page. Each room carries its own sub-seed so
  * its grid + spawns can be built on demand without re-deriving the whole dungeon.
  */
@@ -22,7 +22,7 @@ import {
 import { PACT, COVER_SURFACE } from './constants';
 
 /** Exact enemy-room ramp, design §5. Index = floor. */
-export const ENEMY_ROOMS_PER_FLOOR = [5, 7, 9, 11] as const;
+export const ENEMY_ROOMS_PER_FLOOR = [5, 6, 6, 7] as const;
 export const FLOOR_COUNT = ENEMY_ROOMS_PER_FLOOR.length;
 
 /** Pens that can drop in a Barracks (PENCIL is the starter, so it isn't offered). */
@@ -109,7 +109,7 @@ export const generateDungeon = (seed: number): Dungeon => {
   return { seed, floors };
 };
 
-/** Total enemy rooms across the run — the max possible depth score (5+7+9+11 = 32). */
+/** Total enemy rooms across the run — the max possible depth score (5+6+6+7 = 24). */
 export const MAX_DEPTH = ENEMY_ROOMS_PER_FLOOR.reduce((a, b) => a + b, 0);
 
 // ───────────────────────────── INFINITE NOTEBOOK ─────────────────────────────

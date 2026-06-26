@@ -71,7 +71,7 @@ describe('run scoring', () => {
   it('clearing The Cover is the top score path — it beats any non-Cover run, even a max full clear', () => {
     // a maxed-out NORMAL run: deepest possible, won, fastest, full style
     const best = mk();
-    best.state.depth = 32; // MAX_DEPTH
+    best.state.depth = 24; // MAX_DEPTH (5+6+6+7)
     best.state.tick = 1;
     best.state.style = { pensUsed: 0b1111, ricochetKills: 999, terrainIgnited: 999, flashyKills: 999 };
     best.state.reachedCover = false;
