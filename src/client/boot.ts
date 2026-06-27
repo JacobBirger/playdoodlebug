@@ -14,7 +14,7 @@ import { update, refitRoom } from '../shared/sim/update';
 import { Phase, Mode, type Input, type ModeId } from '../shared/sim/types';
 import { computeScore, type RunScore } from '../shared/sim/score';
 import { encodeReplay, REPLAY_VERSION } from '../shared/sim/replay';
-import { Sfx, makeShake, tickShake, applyJuice, snapshot, type JuiceSnapshot } from './juice';
+import { Sfx, Music, makeShake, tickShake, applyJuice, snapshot, type JuiceSnapshot } from './juice';
 import { attachInput, type InputController } from './input';
 
 const CELL = 44;
@@ -118,6 +118,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
 
   // juice (presentation-only — never touches the sim)
   const sfx = new Sfx();
+  const music = new Music();
   const shake = makeShake();
   let prevSnap: JuiceSnapshot = snapshot(game.state);
   // the equipped cosmetic loadout + drawn emblem (presentation-only); updatable live via the handle
@@ -159,7 +160,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     // juice: diff this frame's snapshot against the last and emit shake + sfx
     if (steps > 0 && input.started()) {
       const cur = snapshot(game.state);
-      applyJuice(prevSnap, cur, shake, sfx);
+      applyJuice(prevSnap, cur, shake, sfx, music);
       prevSnap = cur;
     }
     tickShake(shake);
@@ -263,14 +264,18 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   raf = requestAnimationFrame(frame);
 
   return {
-    setMuted: (m: boolean) => sfx.setMuted(m),
+    setMuted: (m: boolean) => {
+      sfx.setMuted(m);
+      music.setMuted(m);
+    },
     setLoadout: (l: Loadout | undefined, emblem?: string | null) => {
       loadout = l;
       if (emblem !== undefined) emblemData = emblem;
     },
     stop: () => {
       running = false;
-      sfx.setMuted(true); // tears down buzz + ambient pad on unmount/reboot
+      sfx.setMuted(true); // tears down buzz on unmount/reboot
+      music.stop(); // stop the looping track
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       input.detach();

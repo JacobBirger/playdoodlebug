@@ -3,10 +3,12 @@
  * produces a camera offset + sounds; it never mutates the sim, so determinism is untouched. Driven by
  * watching frame-to-frame deltas in the sim (hp drops, kills, boss hits) rather than sim callbacks.
  *
- * Audio is WebAudio synthesised on the fly (no asset files): short ballpoint "ticks", a paper "crunch"
- * on damage, and the doodlebug buzz tell. Respects a muted flag and only starts after a user gesture.
+ * SFX are WebAudio synthesised on the fly (no asset files): short ballpoint "ticks", a paper "crunch"
+ * on damage, and the doodlebug buzz tell. MUSIC (the looping per-area + boss tracks) is separate — the
+ * `Music` class plays asset files from public/music. Both respect a muted flag and start after a gesture.
  */
 import type { GameState } from '../shared/sim/types';
+import { RoomKind } from '../shared/sim/types';
 
 export type Shake = { x: number; y: number; mag: number };
 
@@ -116,56 +118,97 @@ export class Sfx {
     }
   }
 
-  // ---- per-floor ambient music (procedural pads, no asset files) ----
-  private musicNodes: { osc: OscillatorNode; gain: GainNode }[] = [];
-  private musicFloor = -1;
+  setMuted(m: boolean): void {
+    this.muted = m;
+    if (m) this.buzz(false);
+  }
+}
 
-  /** A soft chord pad whose notes + timbre shift per floor (0..3). Idempotent per floor. */
-  setFloorMusic(floor: number): void {
-    if (floor === this.musicFloor) return;
-    this.musicFloor = floor;
-    this.stopMusic();
-    if (this.muted || !this.ensure() || !this.ctx || !this.master) return;
-    // a quiet triad per page — rises and sours as the notebook gets darker
-    const chords = [
-      [196.0, 246.94, 293.66], // The Margins — G major, calm
-      [220.0, 261.63, 329.63], // Detention — A minor-ish, edgier
-      [174.61, 220.0, 261.63], // The Box Fort — F, boxy
-      [164.81, 207.65, 246.94], // The Last Page — E, tense & low
-    ];
-    const notes = chords[Math.min(floor, chords.length - 1)]!;
-    for (const f of notes) {
-      const o = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      o.type = 'sine';
-      o.frequency.value = f;
-      g.gain.value = 0.0001;
-      g.gain.setTargetAtTime(0.025, this.ctx.currentTime, 1.5); // fade in slowly
-      o.connect(g);
-      g.connect(this.master);
-      o.start();
-      this.musicNodes.push({ osc: o, gain: g });
-    }
+// ---- music (looped track files, per area + bosses) ---------------------------------------------
+
+/** The looping music tracks, served from public/music. `null` = silence (the Altar/devil deal). */
+export const Track = {
+  Margins: 'music/margins.mp3', // floor 0 — The Margins (First page music)
+  Detention: 'music/detention.wav', // floor 1 — Detention
+  BoxFort: 'music/boxfort.mp3', // floor 2 — The Box Fort (Box theme)
+  LastPage: 'music/lastpage.ogg', // floor 3 — The Last Page
+  Boss: 'music/boss.mp3', // ALL bosses (overrides the area track)
+} as const;
+export type TrackId = (typeof Track)[keyof typeof Track] | null;
+
+const AREA_TRACKS: readonly TrackId[] = [Track.Margins, Track.Detention, Track.BoxFort, Track.LastPage];
+
+/**
+ * Which track should be playing for the current room. A live boss takes the Boss track (any boss, any
+ * room — incl. the Altar's Monument and the Cover's Student). The Altar (devil deal) is silent. Every
+ * other room plays its AREA track keyed off the floor. Returning the SAME id as before means "keep
+ * playing" — the controller only swaps when the id actually changes, so a tear never restarts a song.
+ */
+export const trackForState = (s: JuiceSnapshot): TrackId => {
+  if (s.bossAlive) return Track.Boss;
+  if (s.roomKind === RoomKind.Altar) return null; // the devil deal plays no music
+  return AREA_TRACKS[Math.min(s.floor, AREA_TRACKS.length - 1)] ?? null;
+};
+
+/**
+ * Plays the looping area/boss music from asset files via a single <audio> element. The track only
+ * changes when `setTrack` is given a DIFFERENT id — so walking through a tear (same area) keeps the
+ * song playing seamlessly; it crossfades only when the area changes, a boss starts/ends, or the Altar
+ * silences it. Independent of the WebAudio Sfx (those are tiny synthesised blips).
+ */
+export class Music {
+  private el: HTMLAudioElement | null = null;
+  private current: TrackId = undefined as unknown as TrackId; // force first setTrack to apply
+  private muted = false;
+
+  private ensure(): HTMLAudioElement | null {
+    if (this.el || typeof Audio === 'undefined') return this.el;
+    const a = new Audio();
+    a.loop = true; // each track loops until it's swapped
+    a.volume = 0.45;
+    a.preload = 'auto';
+    this.el = a;
+    return a;
   }
 
-  private stopMusic(): void {
-    if (!this.ctx) {
-      this.musicNodes = [];
+  /** Switch to `id` (a track URL, or null for silence). No-op when already on that track — that's what
+   *  keeps the song going across rooms. Safe to call every frame. */
+  setTrack(id: TrackId): void {
+    if (id === this.current) return;
+    this.current = id;
+    if (this.muted) return; // remembered; applied on unmute
+    this.apply(id);
+  }
+
+  private apply(id: TrackId): void {
+    const a = this.ensure();
+    if (!a) return;
+    if (id === null) {
+      a.pause();
       return;
     }
-    for (const n of this.musicNodes) {
-      n.gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.4);
-      n.osc.stop(this.ctx.currentTime + 1.0);
+    // resolve against the page URL so it works wherever the game HTML is served from
+    const url = new URL(id, document.baseURI).toString();
+    if (a.src !== url) {
+      a.src = url;
+      a.currentTime = 0;
     }
-    this.musicNodes = [];
+    void a.play().catch(() => {
+      /* autoplay may be blocked until a user gesture — the next setTrack/unmute after input retries */
+    });
   }
 
   setMuted(m: boolean): void {
     this.muted = m;
-    if (m) {
-      this.buzz(false);
-      this.stopMusic();
-      this.musicFloor = -1; // so unmuting re-arms the current floor's pad
+    if (!this.el) return;
+    if (m) this.el.pause();
+    else this.apply(this.current); // resume the remembered track
+  }
+
+  stop(): void {
+    if (this.el) {
+      this.el.pause();
+      this.el.src = '';
     }
   }
 }
@@ -183,8 +226,10 @@ export type JuiceSnapshot = {
   cardCount: number;
   /** a doodlebug is hovering (buzzing) — drives the audio tell; goes false as it dives (silence) */
   buzzing: boolean;
-  /** current floor index — drives the per-floor ambient pad */
+  /** current floor index — drives the per-floor music track */
   floor: number;
+  /** current room kind — the Altar (devil deal) plays NO music; bosses override with the boss track */
+  roomKind: number;
 };
 
 const FOE_DOODLEBUG = 6; // FoeKind.Doodlebug
@@ -199,6 +244,7 @@ export const snapshot = (s: GameState): JuiceSnapshot => ({
   // buzz only while a doodlebug is in its hovering phase (fire>0); diving doodlebugs go silent
   buzzing: s.foes.some((f) => f.kind === FOE_DOODLEBUG && f.fire > 0),
   floor: s.floor,
+  roomKind: s.roomKind,
 });
 
 const countCardboard = (s: GameState): number => {
@@ -211,7 +257,8 @@ export const applyJuice = (
   prev: JuiceSnapshot,
   cur: JuiceSnapshot,
   shake: Shake,
-  sfx: Sfx
+  sfx: Sfx,
+  music: Music
 ): void => {
   if (cur.hp < prev.hp) {
     addShake(shake, 14);
@@ -231,6 +278,7 @@ export const applyJuice = (
   // the buzz tell: a hovering doodlebug drones (eyes-up!) and falls silent the instant it dives;
   // a boss on the page also keeps the buzz so you feel it even when it drifts off-screen.
   sfx.buzz(cur.buzzing || cur.bossAlive);
-  // per-floor ambient pad (idempotent — only changes the chord when the floor changes)
-  sfx.setFloorMusic(cur.floor);
+  // looping area/boss music (idempotent — only swaps when the selected track changes, so a tear into
+  // the same area keeps the song playing; bosses override with the boss track; the Altar is silent).
+  music.setTrack(trackForState(cur));
 };
