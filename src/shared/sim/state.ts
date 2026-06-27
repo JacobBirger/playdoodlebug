@@ -293,6 +293,7 @@ export const createGame = (
     killsByFloor: [],
     bossKillsByFloor: [],
     exit: null,
+    finishExit: null,
     authoredTear: null,
     offers: [],
     pactOffers: [],

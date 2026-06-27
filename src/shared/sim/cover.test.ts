@@ -14,7 +14,8 @@ import {
   type Game,
 } from './state';
 import { hurtPlayer } from './world';
-import { RoomKind, Phase } from './types';
+import { update } from './update';
+import { emptyInput, RoomKind, Phase } from './types';
 import { FLOOR_COUNT } from './gen';
 import { CELL, LAMINATION_LAYERS, PLAYER } from './constants';
 
@@ -98,5 +99,38 @@ describe('The Cover — lamination', () => {
   it('lamination resets to 0 on a fresh run (run-scoped, never persisted)', () => {
     const game = createGame(1, COLS, ROWS, CELL);
     expect(game.state.player.lamination).toBe(0);
+  });
+});
+
+describe('The Cover — skipping it with the pencil', () => {
+  it('after Boss 4 with the pencil, a SECOND "finish" tear is offered alongside the Cover tear', () => {
+    const game = enterLastBoss(1);
+    game.state.boss!.dead = true;
+    game.state.pencilPieces = PENCIL_COMPLETE;
+    update(game, emptyInput()); // clears the room → places both tears
+    expect(game.state.exit).not.toBeNull(); // the Cover tear
+    expect(game.state.finishExit).not.toBeNull(); // the decline/finish tear
+  });
+
+  it('walking the finish tear ends the run at Won WITHOUT entering the Cover (declines the Student)', () => {
+    const game = enterLastBoss(1);
+    game.state.boss!.dead = true;
+    game.state.pencilPieces = PENCIL_COMPLETE;
+    update(game, emptyInput());
+    const fin = game.state.finishExit!;
+    game.state.player.x = fin.x;
+    game.state.player.y = fin.y;
+    update(game, emptyInput());
+    expect(game.state.phase).toBe(Phase.Won);
+    expect(game.state.reachedCover).toBe(false); // never set foot on the Cover
+    expect(game.state.roomKind).not.toBe(RoomKind.Cover);
+  });
+
+  it('without the pencil there is no finish tear (only the sealed Cover tear)', () => {
+    const game = enterLastBoss(1);
+    game.state.boss!.dead = true;
+    game.state.pencilPieces = 0;
+    update(game, emptyInput());
+    expect(game.state.finishExit).toBeNull();
   });
 });

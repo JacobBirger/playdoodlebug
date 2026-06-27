@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { generateDungeon } from './gen';
-import { createGame, takePact, canTakePact, resolvePactOffers } from './state';
+import { createGame, loadCurrentRoom, takePact, canTakePact, resolvePactOffers } from './state';
 import { RoomKind, Stat, type PactOffer } from './types';
 import { CELL, PACT, bossHitDamage } from './constants';
 
@@ -83,6 +83,26 @@ describe('Red-Pen Pact — taking a boost', () => {
     expect(game.state.player.hp).toBe(1);
     expect(game.state.pactsTaken).toBe(0);
     expect(game.state.pactOffers.length).toBe(1);
+  });
+});
+
+describe('Red-Pen Pact — both Altars present offers', () => {
+  it('the SECOND Altar still has its 3 offers after a Pact was taken at the first (regression)', () => {
+    const game = createGame(0xbeef, 17, 13, CELL);
+    const loadAltar = (floor: number): void => {
+      game.state.floor = floor;
+      const rooms = game.state.dungeon.floors[floor]!.rooms;
+      game.state.roomIndex = rooms.findIndex((r) => r.kind === RoomKind.Altar);
+      loadCurrentRoom(game);
+    };
+    // first Altar (floor 0): offers present, take one
+    loadAltar(0);
+    expect(game.state.pactOffers.length).toBe(3);
+    takePact(game, 0);
+    expect(game.state.pactsTaken).toBe(1);
+    // second Altar (floor 2): offers must be freshly populated, NOT hidden by the prior take
+    loadAltar(2);
+    expect(game.state.pactOffers.length).toBe(3);
   });
 });
 

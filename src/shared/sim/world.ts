@@ -180,6 +180,7 @@ export const buildRoom = (s: GameState, rng: Rng, surface: number): void => {
   s.cardHp = {};
   s.fire = {};
   s.exit = null;
+  s.finishExit = null; // the optional "finish the run" tear (only re-placed in the Boss-4 room)
 
   // border = taped steel
   for (let x = 0; x < cols; x++) {

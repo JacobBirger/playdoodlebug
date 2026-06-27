@@ -143,3 +143,39 @@ describe('The Monument — Press Harder applies (it is a boss)', () => {
     expect(pressed).toBeLessThan(plain); // the damage-up makes the Monument fight faster
   });
 });
+
+describe('The Monument — skipping it', () => {
+  it('while dormant the Altar is already clear: a tear opens so you can leave without fighting', () => {
+    const game = enterAltar(1, 0);
+    const idle = emptyInput();
+    update(game, idle); // a single tick is enough for the exit to be placed (no foes, statue dormant)
+    expect(monumentDormant(game.state.boss!)).toBe(true);
+    expect(game.state.exit).not.toBeNull();
+  });
+
+  it('leaving a dormant Monument via the tear skips it — no pencil piece, no kill', () => {
+    const game = enterAltar(1, 0);
+    const idle = emptyInput();
+    update(game, idle);
+    expect(game.state.pencilPieces).toBe(0);
+    // walk into the tear without ever waking the statue
+    game.state.player.x = game.state.exit!.x;
+    game.state.player.y = game.state.exit!.y;
+    update(game, idle);
+    expect(game.state.pencilPieces).toBe(0); // skipped — no piece earned
+    expect(game.state.roomKind).not.toBe(RoomKind.Altar); // advanced past the Altar
+  });
+
+  it('once woken, the Monument is a real boss — but the tear placed while dormant lets you still bail', () => {
+    const game = enterAltar(1, 0);
+    update(game, emptyInput());
+    const exit = game.state.exit!; // tear is up from the dormant state
+    for (let i = 0; i < MONUMENT.wakeHits; i++) hitBossOnce(game); // wake it
+    expect(monumentDormant(game.state.boss!)).toBe(false);
+    // the player can still leave via the already-open tear (bailing out of the fight)
+    game.state.player.x = exit.x;
+    game.state.player.y = exit.y;
+    update(game, emptyInput());
+    expect(game.state.pencilPieces).toBe(0); // bailed — didn't finish the fight
+  });
+});

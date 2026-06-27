@@ -120,6 +120,26 @@ export const renderScene = (
     ctx.restore();
   }
 
+  // ENDGAME: the optional "finish the run" tear (offered beside the Cover tear after Boss 4 with the
+  // pencil) — a plain ink tear that ends the run at the normal Won, declining the Student.
+  if (s.finishExit) {
+    ctx.save();
+    const pulse = 1 + Math.sin(b.frame * 0.12 + 1) * 0.12;
+    ctx.fillStyle = 'rgba(20,25,50,.10)';
+    ctx.beginPath();
+    ctx.arc(s.finishExit.x, s.finishExit.y, s.finishExit.r * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2.5;
+    wcircle(ctx, b, s.finishExit.x, s.finishExit.y, s.finishExit.r * pulse, 3.5);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = '13px "Patrick Hand"';
+    ctx.textAlign = 'center';
+    ctx.fillText('finish — close the book', s.finishExit.x, s.finishExit.y - s.finishExit.r - 6);
+    ctx.textAlign = 'left';
+    ctx.restore();
+  }
+
   // ink pools (area denial — black out the ground; drawn under bullets/foes)
   for (const pool of s.inkPools) {
     const fade = Math.min(1, pool.life / 60) * 0.6;

@@ -5,7 +5,15 @@
  * (Dead / Won) phases.
  */
 import type { Game } from './state';
-import { advanceRoom, dropPendingPen, restart, takeOffer, takePact } from './state';
+import {
+  advanceRoom,
+  dropPendingPen,
+  restart,
+  takeOffer,
+  takePact,
+  exitLeadsToCover,
+  hasFullPencil,
+} from './state';
 import {
   BossKind,
   Cell,
@@ -46,7 +54,7 @@ import {
 } from './constants';
 import { buildRoom, cardKey, cellAt, hitCard, hurtPlayer, moveCircle, setCell, solidAt } from './world';
 import { spawnFoes, floorBudget, stepFoe, makeFoe } from './foes';
-import { stepBoss, damageBoss, bossVulnerable, damageWorm } from './boss';
+import { stepBoss, damageBoss, bossVulnerable, damageWorm, monumentDormant } from './boss';
 import { makeRng, type Rng } from './rng';
 
 const puff = (s: GameState, rng: Rng, x: number, y: number, col: string): void => {
@@ -750,9 +758,14 @@ const updateParticles = (s: GameState): void => {
   s.parts = s.parts.filter((p) => p.life > 0);
 };
 
-/** A room is clear when no foes remain and any boss is dead. */
+/**
+ * A room is clear when no foes remain and any boss is dead. ENDGAME exception: a DORMANT Monument
+ * doesn't gate the Altar — the tear is open so you can take (or skip) the Pact and leave WITHOUT
+ * fighting the statue. Shooting it 5× wakes it into a real boss; once awake it must be beaten like any
+ * boss (but the tear's already there, so you can still bail out of the fight).
+ */
 const roomCleared = (s: GameState): boolean =>
-  s.foes.length === 0 && (!s.boss || s.boss.dead);
+  s.foes.length === 0 && (!s.boss || s.boss.dead || monumentDormant(s.boss));
 
 /**
  * Boss health pickups: a slain boss drops one heart at its death point. Walking over it restores 1 HP,
@@ -794,6 +807,24 @@ const updateExit = (game: Game): void => {
     }
     // mark the tear in the grid so it reads as a real hole and bullets cross it
     setCell(s, Math.floor(s.exit.x / s.cell), Math.floor(s.exit.y / s.cell), Cell.Tear);
+
+    // ENDGAME: after Boss 4 WITH the full pencil, also offer a second "finish the run" tear, placed
+    // on the opposite side of the page, so the player can decline The Cover and end at the normal Won.
+    if (exitLeadsToCover(s) && hasFullPencil(s)) {
+      const fx = s.cols * s.cell - s.exit.x; // mirror the Cover tear across the page
+      const fy = s.rows * s.cell - s.exit.y;
+      s.finishExit = { x: fx, y: fy, r: 20 };
+      setCell(s, Math.floor(fx / s.cell), Math.floor(fy / s.cell), Cell.Tear);
+    }
+  }
+  // the finish tear (when present) ends the run immediately at Won — skipping The Cover/the Student.
+  if (s.finishExit && s.player.hp > 0) {
+    const dx = s.finishExit.x - s.player.x;
+    const dy = s.finishExit.y - s.player.y;
+    if (dx * dx + dy * dy < (s.finishExit.r + s.player.r) ** 2) {
+      s.phase = Phase.Won;
+      return;
+    }
   }
   if (s.exit && s.player.hp > 0) {
     const dx = s.exit.x - s.player.x;

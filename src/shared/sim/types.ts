@@ -470,6 +470,10 @@ export type GameState = {
   /** the LASER POINTER beam this frame (player → endpoint at the first wall), or null when not firing */
   laser: { x1: number; y1: number; x2: number; y2: number } | null;
   exit: Exit;
+  /** ENDGAME: a SECOND tear offered only after Boss 4 when the player holds the full pencil — taking
+   *  it FINISHES the run (the normal Won ending) instead of entering The Cover via `exit`. Lets the
+   *  player decline the secret boss even with the key. null whenever it isn't offered. */
+  finishExit: Exit;
   /** in a community room, the author-placed tear position; the exit appears here on clear (else null) */
   authoredTear: { x: number; y: number } | null;
   /** the Barracks offers currently presented (when roomKind === Barracks) */

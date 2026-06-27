@@ -410,7 +410,9 @@ export const drawAltar = (
   s: GameState
 ): void => {
   const affordable = s.player.hp > 1; // the Pact can never take you below 1 heart
-  const taken = s.pactsTaken > 0 || s.pactOffers.length === 0;
+  // "spent" is per-Altar: the load fills pactOffers fresh at each Altar and takePact clears it for the
+  // current one. (Using the run-wide pactsTaken here was the bug that hid the 2nd Altar's offers.)
+  const taken = s.pactOffers.length === 0;
 
   ctx.save();
   ctx.textAlign = 'center';
