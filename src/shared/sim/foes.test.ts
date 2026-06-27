@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGame } from './state';
 import { update } from './update';
 import { spawnFoes, stepFoe, floorBudget, infiniteBudget, makeFoe as buildFoe } from './foes';
-import { cellAt, setCell, solidAt } from './world';
+import { cellAt, hitsSolid, setCell, solidAt } from './world';
 import { makeRng } from './rng';
 import { emptyInput, Cell, FoeKind, type Foe, type FoeKindId } from './types';
 import { FOE, FLOOR_DIFFICULTY, foeValue, SCORCH } from './constants';
@@ -463,6 +463,19 @@ describe('deliberate (themed) enemy placement', () => {
       return g.state.foes.map((f) => `${f.kind}:${Math.round(f.x)},${Math.round(f.y)}`).join('|');
     };
     expect(run()).toBe(run());
+  });
+
+  it('no spawned foe is buried in a wall — its whole body clears solids (no stuck tanks)', () => {
+    // sweep every floor + many seeds; a foe whose BODY radius overlaps a wall would be stuck on spawn.
+    for (let floor = 0; floor < 4; floor++) {
+      for (let seed = 1; seed <= 80; seed++) {
+        const g = createGame(seed, COLS, ROWS, CELL);
+        spawnFoes(g.state, makeRng(seed * 7 + floor), floor, 26);
+        for (const f of g.state.foes) {
+          expect(hitsSolid(g.state, f.x, f.y, f.r)).toBe(false);
+        }
+      }
+    }
   });
 });
 

@@ -22,7 +22,7 @@ import {
   foeValue,
 } from './constants';
 import { Cell, FoeKind, PenId, type Foe, type FoeKindId, type GameState } from './types';
-import { cellAt, cellCenter, moveCircle, setCell, solidAt } from './world';
+import { cellAt, cellCenter, hitsSolid, moveCircle, setCell, solidAt } from './world';
 
 /** Which foe kinds are allowed to appear on a given floor (ramp in variety with depth). */
 const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
@@ -79,11 +79,15 @@ const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
 export const onSmudge = (s: GameState, px: number, py: number): boolean =>
   cellAt(s, Math.floor(px / s.cell), Math.floor(py / s.cell)) === Cell.Smudge;
 
+/** Body radius for a foe kind — the ink-blot is a bigger, rounder target than the standard grunt. */
+export const foeRadius = (kind: FoeKindId): number =>
+  kind === FoeKind.Inkling ? INKLING.radius : FOE.radius;
+
 export const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe => ({
   kind,
   x,
   y,
-  r: kind === FoeKind.Inkling ? INKLING.radius : FOE.radius, // the ink-blot is a bigger, rounder target
+  r: foeRadius(kind),
 
   ang: rng.range(0, Math.PI * 2),
   dir: rng.range(0, Math.PI * 2),
@@ -221,8 +225,16 @@ export const spawnFoes = (s: GameState, rng: Rng, floor: number, budget: number)
   let anchorIdx = 0;
   const foes: Foe[] = [];
 
-  // 3) place each pick by its role.
+  // 3) place each pick by its role. Placement validates against the foe's FULL BODY radius (not just
+  //    a point) so a tank can't spawn half-buried in a wall and get stuck — if the chosen spot clips a
+  //    wall, nudge to the nearest clear cell-centre, else fall back to a radius-aware scatter.
   const placeAt = (kind: FoeKindId, px: number, py: number): void => {
+    const r = foeRadius(kind);
+    if (hitsSolid(s, px, py, r)) {
+      const fixed = clearBodyPointNear(s, px, py, r) ?? scatterPoint(s, rng, r);
+      px = fixed[0];
+      py = fixed[1];
+    }
     foes.push(makeFoe(kind, px, py, rng));
   };
   // emplacements first (they claim the deliberate anchors), then hiders, then roamers.
@@ -282,15 +294,43 @@ const roleRank = (kind: FoeKindId): number => {
 };
 
 /** A random open, off-player point in the room (the old scatter behaviour — a safe fallback). */
-const scatterPoint = (s: GameState, rng: Rng): [number, number] => {
+const scatterPoint = (s: GameState, rng: Rng, r: number = FOE.radius): [number, number] => {
   for (let i = 0; i < 60; i++) {
     const x = (2 + rng.next() * (s.cols - 4)) * s.cell;
     const y = (2 + rng.next() * (s.rows - 4)) * s.cell;
-    if (solidAt(s, x, y)) continue;
+    if (hitsSolid(s, x, y, r)) continue; // the whole BODY must clear walls, not just the centre point
     if (Math.hypot(x - s.player.x, y - s.player.y) < s.cell * 3) continue;
     return [x, y];
   }
   return [s.player.x + s.cell * 3, s.player.y];
+};
+
+/**
+ * Find a point near (px,py) whose full body radius `r` clears all walls — spiralling out by cell-centre
+ * rings (up to 4 cells). Returns null if nothing within reach is clear (caller then scatters). Used to
+ * un-stick a spawn that landed clipping a wall.
+ */
+const clearBodyPointNear = (
+  s: GameState,
+  px: number,
+  py: number,
+  r: number
+): [number, number] | null => {
+  const gx = Math.floor(px / s.cell);
+  const gy = Math.floor(py / s.cell);
+  for (let radius = 0; radius <= 4; radius++) {
+    for (let oy = -radius; oy <= radius; oy++) {
+      for (let ox = -radius; ox <= radius; ox++) {
+        if (Math.max(Math.abs(ox), Math.abs(oy)) !== radius) continue;
+        const x = gx + ox;
+        const y = gy + oy;
+        if (x < 1 || y < 1 || x >= s.cols - 1 || y >= s.rows - 1) continue;
+        const c = cellCenter(s, x, y);
+        if (!hitsSolid(s, c.x, c.y, r)) return [c.x, c.y];
+      }
+    }
+  }
+  return null;
 };
 
 /** A free cell that already holds smudge (an existing hiding spot), or null if none yet. */
