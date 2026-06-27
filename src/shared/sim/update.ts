@@ -567,6 +567,9 @@ const updateFlames = (s: GameState, rng: Rng): void => {
   // boss flame-damage is gated by ONE cooldown per frame, not one-per-flame — otherwise all 7 flames
   // in the stream each landed a hit on the same tick and melted the boss. Tick it down once here.
   if (s.boss && s.boss.flameCd > 0) s.boss.flameCd--;
+  // foes get the SAME per-frame flame cooldown so the stream can't strip a 2-HP foe in one pass.
+  // Tick each foe's cooldown down once here (before the per-flame loop), mirroring the boss.
+  for (const f of s.foes) if (f.flameCd > 0) f.flameCd--;
   let flameOnBoss = false;
   for (const fl of s.flames) {
     fl.x += fl.vx;
@@ -582,8 +585,13 @@ const updateFlames = (s: GameState, rng: Rng): void => {
       fl.life = 0;
     }
     for (const f of s.foes) {
-      if (f.dead || foeInvulnerable(f)) continue;
-      if ((fl.x - f.x) ** 2 + (fl.y - f.y) ** 2 < (f.r + 6) ** 2) killFoe(s, rng, f, true);
+      if (f.dead || foeInvulnerable(f) || f.flameCd > 0) continue; // skip foes still in flame i-frames
+      if ((fl.x - f.x) ** 2 + (fl.y - f.y) ** 2 < (f.r + 6) ** 2) {
+        // route through damageFoe so HP is respected (a 1-HP grunt dies; a 2-HP foe just chips), then
+        // start the flame cooldown so the rest of the stream this tick can't chip it again.
+        damageFoe(s, rng, f, 1, true);
+        f.flameCd = SCORCH.foeDamageEvery;
+      }
     }
     // note whether ANY flame is on the exposed boss core this frame (damage applied once, below)
     if (

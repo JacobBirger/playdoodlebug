@@ -79,6 +79,7 @@ const addFoe = (s: GameState, kind: number, x: number, y: number, rng: Rng): voi
     shielded: false,
     marked: false,
     hp: foeBaseHp(kind),
+    flameCd: 0,
     dead: false,
   });
 };

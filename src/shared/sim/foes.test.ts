@@ -5,7 +5,7 @@ import { spawnFoes, stepFoe, floorBudget, infiniteBudget, makeFoe as buildFoe } 
 import { cellAt, setCell, solidAt } from './world';
 import { makeRng } from './rng';
 import { emptyInput, Cell, FoeKind, type Foe, type FoeKindId } from './types';
-import { FOE, FLOOR_DIFFICULTY, foeValue } from './constants';
+import { FOE, FLOOR_DIFFICULTY, foeValue, SCORCH } from './constants';
 
 const COLS = 18;
 const ROWS = 13;
@@ -24,6 +24,7 @@ const makeFoe = (kind: FoeKindId, x: number, y: number): Foe => ({
   shielded: kind === FoeKind.Pushpin,
   marked: false,
   hp: 1,
+  flameCd: 0,
   dead: false,
 });
 
@@ -631,5 +632,53 @@ describe('new enemies — behavior', () => {
       if (cellAt(g.state, gx, gy) === Cell.Smudge) smeared = true;
     }
     expect(smeared).toBe(true); // over time it smears smudge onto the floor
+  });
+});
+
+describe('SCORCH vs. 2-HP foes — the flame stream does not insta-kill', () => {
+  const COLS2 = 18;
+  const ROWS2 = 13;
+  // drop the whole SCORCH stream (many flames) on a foe THIS tick, the way the flamethrower does
+  const douse = (g: ReturnType<typeof createGame>, x: number, y: number): void => {
+    for (let i = 0; i < SCORCH.count; i++) {
+      g.state.flames.push({ x, y, vx: 0, vy: 0, life: 6 });
+    }
+  };
+
+  const NAME: Record<number, string> = {
+    [FoeKind.BlackTank]: 'Black Tank',
+    [FoeKind.GlobMother]: 'Glob Mother',
+  };
+  for (const kind of [FoeKind.BlackTank, FoeKind.GlobMother]) {
+    it(`a single flame-stream tick only chips the ${NAME[kind]} (2 HP -> 1), not kills it`, () => {
+      const g = createGame(3, COLS2, ROWS2, CELL);
+      const f: Foe = { ...buildFoe(kind, 6 * CELL, 6 * CELL, g.rng), hp: 2, flameCd: 0 };
+      g.state.foes = [f];
+      g.state.player.x = 2 * CELL; // keep the player clear of the flames/foe
+      g.state.player.y = 2 * CELL;
+      douse(g, f.x, f.y);
+      update(g, emptyInput());
+      // it survived the stream — one flame hit, not many — and is now in flame i-frames
+      expect(f.dead).toBe(false);
+      expect(f.hp).toBe(1);
+      expect(f.flameCd).toBeGreaterThan(0);
+    });
+  }
+
+  it('once the flame i-frames lapse, a second stream hit finishes the 2-HP foe', () => {
+    const g = createGame(3, COLS2, ROWS2, CELL);
+    const f: Foe = { ...buildFoe(FoeKind.BlackTank, 6 * CELL, 6 * CELL, g.rng), hp: 2, flameCd: 0 };
+    g.state.foes = [f];
+    g.state.player.x = 2 * CELL;
+    g.state.player.y = 2 * CELL;
+    // first dousing chips to 1 and sets the cooldown
+    douse(g, f.x, f.y);
+    update(g, emptyInput());
+    expect(f.hp).toBe(1);
+    // wait out the flame i-frames, then douse again — now it dies
+    for (let i = 0; i < SCORCH.foeDamageEvery + 1; i++) update(g, emptyInput());
+    douse(g, f.x, f.y);
+    update(g, emptyInput());
+    expect(g.state.foes.some((o) => o === f && !o.dead)).toBe(false);
   });
 });

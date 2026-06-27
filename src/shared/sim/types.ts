@@ -194,6 +194,10 @@ export type Foe = {
   marked: boolean;
   /** hit points — almost every grunt is 1 (one-hit, design §8); the BLACK TANK is the exception (2) */
   hp: number;
+  /** frames of flame-invulnerability remaining after a SCORCH hit. Stops the flame STREAM (many flames
+   *  per tick) from stripping a multi-HP foe (BLACK TANK / GLOB MOTHER) in one pass — it must take the
+   *  intended number of separate flame hits. 0 = vulnerable. (Mirrors the boss's flameCd.) */
+  flameCd: number;
   dead: boolean;
 };
 

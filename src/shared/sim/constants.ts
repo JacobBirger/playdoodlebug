@@ -421,6 +421,10 @@ export const SCORCH = {
   rechargeRate: 1,
   /** frames between boss-damage ticks from the flame (rate-limits SCORCH-vs-boss; see updateFlames) */
   bossDamageEvery: 14,
+  /** frames of flame-invulnerability a foe gets after a flame hit — stops the flame STREAM (many
+   *  flames/tick) from melting a multi-HP foe (BLACK TANK / GLOB MOTHER) in one pass. 1-HP grunts die
+   *  on the first hit regardless, so this only matters for the 2-HP foes. */
+  foeDamageEvery: 16,
 } as const;
 
 /** Hits to break a cardboard box (each non-erasing shot chips one stage). */

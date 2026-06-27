@@ -22,6 +22,7 @@ const makeFoe = (kind: FoeKindId, x: number, y: number): Foe => ({
   shielded: false,
   marked: false,
   hp: 1,
+  flameCd: 0,
   dead: false,
 });
 

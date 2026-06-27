@@ -94,6 +94,7 @@ export const makeFoe = (kind: FoeKindId, x: number, y: number, rng: Rng): Foe =>
   shielded: kind === FoeKind.Pushpin,
   marked: false,
   hp: foeBaseHp(kind),
+  flameCd: 0,
   dead: false,
 });
 
