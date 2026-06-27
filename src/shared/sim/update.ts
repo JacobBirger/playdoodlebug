@@ -139,7 +139,9 @@ const killFoe = (
  */
 const damageFoe = (s: GameState, rng: Rng, f: Foe, amount = 1, flashy = false): boolean => {
   f.hp -= amount;
-  if (f.hp > 0) {
+  // LASER POINTER buff: a MARKED foe is softened to a one-hit kill — even a 2-HP foe (Black Tank /
+  // Glob Mother) dies on the first hit once it's been painted by the beam.
+  if (f.hp > 0 && !f.marked) {
     for (let i = 0; i < 4; i++) puff(s, rng, f.x, f.y, 'foe'); // a hurt spark, not a death
     return false;
   }
@@ -727,6 +729,20 @@ const updateFoeBullets = (s: GameState, rng: Rng): void => {
       }
     } else if (!wallPierce && solidAt(s, b.x, b.y)) {
       b.life = 0; // any other solid stops it (unless it pierces walls)
+    }
+    // LASER POINTER buff: a MARKED foe can be detonated by an ENEMY's bullet too (friendly fire on the
+    // painted target) — not just the player's. The bullet is spent on the kill and the blast chains
+    // through other marked foes, exactly like a player-triggered detonation.
+    if (b.life > 0) {
+      for (const f of s.foes) {
+        if (f.dead || !f.marked || foeInvulnerable(f)) continue;
+        if ((b.x - f.x) ** 2 + (b.y - f.y) ** 2 < (f.r + BULLET.radius) ** 2) {
+          killFoe(s, rng, f, true);
+          explodeAt(s, rng, f.x, f.y);
+          b.life = 0;
+          break;
+        }
+      }
     }
     const p = s.player;
     if (p.hp > 0 && p.inv <= 0) {

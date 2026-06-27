@@ -50,6 +50,23 @@ const pencilBulletOn = (g: ReturnType<typeof createGame>, x: number, y: number) 
   });
 };
 
+/** an ENEMY bullet sitting on (x,y) — used to test that it can pop a LASER-marked foe. */
+const foeBulletOn = (g: ReturnType<typeof createGame>, x: number, y: number) => {
+  g.state.bullets.push({
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    bnc: 0,
+    life: 5,
+    foe: true,
+    pen: PenId.Pencil,
+    pierce: 0,
+    bounced: false,
+    boxBounced: false,
+  });
+};
+
 describe('LASER POINTER', () => {
   it('marks a foe along the beam but deals no damage', () => {
     const g = createGame(1, COLS, ROWS, CELL);
@@ -91,6 +108,46 @@ describe('LASER POINTER', () => {
     update(g, emptyInput());
     // only the directly-hit foe dies; the neighbour survives (no blast)
     expect(g.state.foes.some((f) => f === neighbour && !f.dead)).toBe(true);
+  });
+
+  it('BUFF: a marked 2-HP foe dies in ONE hit (the mark softens it)', () => {
+    const g = createGame(5, COLS, ROWS, CELL);
+    // a 2-HP foe, unmarked: one bullet should only chip it (survives)
+    const tough = { ...makeFoe(FoeKind.BlackTank, 9 * CELL, 6 * CELL), hp: 2 };
+    g.state.foes = [tough];
+    pencilBulletOn(g, tough.x, tough.y);
+    update(g, emptyInput());
+    expect(g.state.foes.some((f) => f === tough && !f.dead)).toBe(true); // survived the first hit
+    expect(tough.hp).toBe(1);
+    // now MARK it and hit once more — it dies on this single hit (1-hit while marked)
+    tough.marked = true;
+    pencilBulletOn(g, tough.x, tough.y);
+    update(g, emptyInput());
+    expect(g.state.foes.some((f) => f === tough && !f.dead)).toBe(false);
+  });
+
+  it('BUFF: a marked foe can be killed (and detonated) by an ENEMY bullet too', () => {
+    const g = createGame(6, COLS, ROWS, CELL);
+    const cx = 9;
+    const cy = 6;
+    const marked = makeFoe(FoeKind.Scribble, cx * CELL + CELL / 2, cy * CELL + CELL / 2);
+    marked.marked = true;
+    const neighbour = makeFoe(FoeKind.Scribble, (cx + 1) * CELL + CELL / 2, cy * CELL + CELL / 2);
+    g.state.foes = [marked, neighbour];
+    // an ENEMY bullet sitting on the marked foe — friendly fire on the painted target
+    foeBulletOn(g, marked.x, marked.y);
+    update(g, emptyInput());
+    expect(g.state.foes.some((f) => f === marked && !f.dead)).toBe(false); // popped by the foe bullet
+    expect(g.state.foes.some((f) => f === neighbour && !f.dead)).toBe(false); // and the blast chained
+  });
+
+  it('an enemy bullet does NOT kill an UNmarked foe (only the player damages foes normally)', () => {
+    const g = createGame(7, COLS, ROWS, CELL);
+    const plain = makeFoe(FoeKind.Scribble, 9 * CELL, 6 * CELL);
+    g.state.foes = [plain];
+    foeBulletOn(g, plain.x, plain.y);
+    update(g, emptyInput());
+    expect(g.state.foes.some((f) => f === plain && !f.dead)).toBe(true); // unmarked ⇒ unharmed
   });
 
   it('holds indefinitely — no cooldown or ammo gate', () => {
