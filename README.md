@@ -23,8 +23,8 @@ DOODLEBUG is a polished top-down roguelike that runs entirely inside a Reddit po
 - **1 / 2 / 3** — pick a sticky-note in the Barracks / reward room (and choose which pen to drop if your case is full)
 
 **Touch (mobile)**
-- **Left half** of the screen — a virtual stick to drive
-- **Right half** — aim & fire
+- **Left half** of the screen — a virtual stick to drive; the **turret locks to the way you're driving**, so you aim by steering
+- **Right half** — a big **FIRE button** (tap & hold to shoot)
 
 **The loop:** clear a room of enemies → a *tear* opens in the page → step through to the next room. In **Daily**, each floor is a different sheet of paper with N enemy rooms, one **Barracks** (peel one of three sticky-notes — a new pen or a stat), and a **Boss** that gates the next page; survive all four pages to reach **The Hand**. In **Infinite**, every section ends in a boss and then a **reward room** (heal · new gun · stat-up) before the next, tougher section begins.
 
@@ -32,12 +32,14 @@ Your health is the tank itself (you start at **5**): it creases, tears, then cru
 
 Rooms are composed, not random: each one is filled to a **difficulty budget** for its page, and enemies are placed deliberately — turrets and spawners dug into corners behind cover, ambushers lurking in pencil-smudge, roving packs on patrol.
 
+Each page has its **own looping theme**, and every boss shares a driving boss track; the music keeps playing across tears and only switches when the page (or the fight) does.
+
 ### The pens (a pencil case — carry up to three, cycle with Q)
 - **PENCIL** — ricochets off tape walls (the bounce stat lives here); also bounces once off a fresh box, then it's spent. Fires from a clip you reload.
 - **SCORCH** — a flame stream that ignites cardboard; fire spreads across the page. Held fuel meter: ~3s of flame, then a recharge.
 - **INK BLOT** — a slow glob that splatters into a vision-blocking damage pool
 - **ERASER** — rubs out a box instantly and pierces through enemies it kills; fires from a 5-round clip
-- **LASER POINTER** — a no-damage hitscan beam you can hold forever; it *marks* foes, and a real bullet that kills a marked foe **detonates** it, clearing boxes and chaining to nearby marked foes
+- **LASER POINTER** — a no-damage hitscan beam you can hold forever; it *marks* foes, and a bullet that kills a marked foe **detonates** it, clearing boxes and chaining to nearby marked foes. Marking also **softens a foe to a one-hit kill** (even the 2-HP bruisers), and a marked foe can be popped by an **enemy's** bullet too — paint a cluster and let the whole room crack it open
 
 ### The enemies
 Grunts are mostly one-hit; threat comes from numbers and patterns, and each page has its own bestiary. The core roster: **scribble-tank, spiral turret, paper plane, spitwad, pushpin, eraser drone, doodlebug** (the V-1 dive-bomber), plus two heavier tanks on the later pages — the **red tank** (lobs wall-bouncing, box-busting shots) and the **black tank** (a rare last-page bruiser: 2 HP, a tactical AI that leads its shots, kites, and dodges, with bouncing box-busting fire).
@@ -60,9 +62,9 @@ Each page is gated by a boss — and the first three pages **flip a coin** betwe
 ### The endgame — the Altar, the pencil, and The Cover
 There's a secret true ending hidden in the Daily. After **Boss 1** and **Boss 3**, a page-corner **Altar** opens with two things, side by side:
 - **The Red-Pen Pact** (the teacher's correction pen) — take one of three **large** stat boosts; it costs **a heart** (a red strikethrough; heals back like any wound, and it can never drop you below one). The pool includes the game's only damage-up, **Press Harder** — *bosses only* — and it's **guaranteed to show up at least once a run**.
-- **The Monument** (a pristine graphite "ideal tank") — **shoot it five times to wake it**, then beat it like a boss. It drops **half a pencil**. Two Altars → two halves → **the whole pencil**.
+- **The Monument** (a pristine graphite tank statue) — **shoot it five times to wake it**, then beat it like a boss. It drops **half a pencil**. Two Altars → two halves → **the whole pencil**. Both the Pact and the Monument are **optional** — leave the statue asleep and walk out the tear if you'd rather not fight it.
 
-The pencil is a **key, not a weapon**. After **Boss 4**, a tear to the **front cover** appears — and it only opens with the whole pencil (without it, it's visibly **taped shut**). Through it is **The Cover**: a pure **bullet-hell** against **The Student** — the kid, drawn huge — escalating through pencil, pen, compass and eraser, with ruler-beam sweeps between. On entry you're **laminated** with three glossy over-cap layers that pop before you ever crease. Clearing it is the **top score in the game** and pins a **"reached The Cover" ✸ badge** to your leaderboard row.
+The pencil is a **key, not a weapon**. After **Boss 4**, a tear to the **front cover** appears — it only opens with the whole pencil (without it, it's visibly **taped shut**), and even with it you can take the **"close the book"** tear instead and finish the normal run. Through it is **The Cover**: a pure **bullet-hell** against **The Student** — the kid, drawn huge — escalating through pencil, pen, compass and eraser, with ruler-beam sweeps between. On entry you're **laminated** with three glossy over-cap layers that pop before you ever crease. Clearing it is the **top score in the game** and pins a **"reached The Cover" ✸ badge** to your leaderboard row.
 
 ---
 

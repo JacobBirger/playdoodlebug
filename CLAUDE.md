@@ -14,12 +14,16 @@ The player tank starts with **5 HP** (`PLAYER.startHp`); a slain boss drops a he
 restores 1 HP (capped at the max). Health is rendered as crumple scribbles on the tank + the HUD
 "armour" pips.
 
-Two game modes (chosen from a menu, `state.ts` `Mode`):
-- **Daily** — the fixed 4 floors (5/7/9/11 enemy rooms) + a Barracks + a boss each. Daily shared
-  seed + Redis leaderboards; players author & vote on community rooms injected into the run.
+Game modes (chosen from a menu, `state.ts` `Mode`):
+- **Daily** — the fixed 4 floors (5/6/6/7 enemy rooms, `ENEMY_ROOMS_PER_FLOOR`) + a Barracks + a boss
+  each, plus the ENDGAME (see below). Daily shared seed + Redis leaderboards; players author & vote on
+  community rooms injected into the run.
 - **Infinite Notebook** — endless: a section = 9 random stages → boss → an Item reward room
   (heal/new-gun/stat-up), repeating & escalating forever. Sections are generated on demand
   (`gen.ts` `buildInfiniteSection`); the run only ends on death and reveals max depth. No leaderboard.
+- **CoverTest** (`Mode.CoverTest`, id 2) — **TEMPORARY**: a one-room dungeon that drops straight onto
+  The Cover vs. the Student, for tuning the bullet-hell. Marked as throwaway; never submits to the
+  leaderboard or earns the badge (only `Mode.Daily` does). Expected to be removed after testing.
 
 **Room difficulty is a points BUDGET, not a headcount.** Each foe kind has a `FOE_VALUE`
 (`constants.ts`); a room rolls a random target within its floor's `FLOOR_DIFFICULTY` band (Margins
@@ -107,9 +111,10 @@ local build — those are human verification steps.
   PaperClip/SmudgeWraith/GlobMother) — `CONTACT_FOES`/`KAMIKAZE_FOES` in `update.ts`. Foes born
   mid-tick (sprout buds, glob-mother splits) go through `s.spawnQueue`, drained after the foe loop so
   `s.foes` is never mutated mid-iteration.
-- Bosses: `sim/boss.ts` (7 `BossKind`s, base HP = base × floor, +per-section scaling in Infinite).
-  Floors 0–2 each deterministically roll (from the boss room's seed, `bossKindForFloor`) between a
-  primary boss and an alternative; **floor 3 THE HAND is constant** (the final reveal, no alt):
+- Bosses: `sim/boss.ts` (9 `BossKind`s — 7 page bosses + the endgame Monument & Student; base HP =
+  base × floor, +per-section scaling in Infinite). Floors 0–2 each deterministically roll (from the
+  boss room's seed, `bossKindForFloor`) between a primary boss and an alternative; **floor 3 THE HAND
+  is constant** (the final reveal, no alt):
   - Floor 0 — THE BLOT ↔ **THE CRAYON WORM**: a segmented worm of crayons (one `Boss` owns a
     `worms[]` array, so `s.boss` stays singular & the clear-gate is unchanged). It does contact
     damage, takes damage on ANY segment (not just the head), splits Larry-Jr.-style into FASTER
@@ -120,7 +125,15 @@ local build — those are human verification steps.
     slam (ring of bullets) and sheds a Crumple cube-minion per HP tier (`Boss.dir` locks the hop).
 - Pens (`PenId`, 5): PENCIL & ERASER fire from a magazine (clip/reload on the player); SCORCH is a
   held fuel meter; LASER is a no-damage hitscan beam that marks foes for bullet-triggered detonation.
-  All numbers in `constants.ts`.
+  All numbers in `constants.ts`. Two LASER buffs (`update.ts`): a **marked** foe is a one-hit kill
+  (`damageFoe` kills a marked foe regardless of HP — softens the 2-HP foes), and a marked foe can be
+  detonated by an **enemy's** bullet too, not just the player's (`updateFoeBullets`).
+- The 2-HP foes (Black Tank, Glob Mother) have a per-foe **`flameCd`** (SCORCH flame i-frames,
+  `SCORCH.foeDamageEvery`) mirroring the boss's `flameCd`, so the flame STREAM (many flames/tick)
+  can't strip both HP in one pass — it must land the intended number of separate hits.
+- **Spawn placement is body-radius-aware** (`sim/foes.ts`): `placeAt`/`scatterPoint` validate against
+  the foe's full radius via `hitsSolid` (not just the centre point) and relocate if a spawn would clip
+  a wall — so a tank can't spawn half-buried and stuck. `foeRadius(kind)` (Inkling is bigger).
 - Community rooms: model + (de)serialization (area-tagged `"<floor>|<rows>"`) + validation (incl.
   reachability/softlock, author-placed tear, per-area enemy allow-list) in `shared/room.ts`;
   injection (area-matched to the floor) in `sim/ugc.ts` + `sim/state.ts`; storage/voting in
@@ -128,6 +141,19 @@ local build — those are human verification steps.
   `RoomGallery.tsx`. **Every spawnable enemy is author-placeable** (`Tile.Enemy*`, ids 90–101,
   append-only) gated per area to match `KINDS_BY_FLOOR`; the injector reuses the sim's `makeFoe` so
   authored foes get correct per-kind init.
+- **The ENDGAME** (the Altar, the pencil, The Cover — see the dedicated section below): added to the
+  Daily run. Lives across `sim/gen.ts` (Altar rooms after bosses 1 & 3, a Cover room after Boss 4),
+  `sim/state.ts` (load/gate/`takePact`/`hasFullPencil`/`finishExit`), `sim/boss.ts` (Monument +
+  Student), `sim/update.ts` (Press-Harder damage, lamination via `world.ts` `hurtPlayer`), `score.ts`
+  (the Cover score band), and `server/core/cover.ts` + `flair.ts` (the server-validated badge). Full
+  per-phase record in `ENDGAME-PLAN.md`.
+- Input: `client/input.ts` — desktop WASD+mouse, mobile twin-stick. On touch the turret **locks to the
+  hull** (`Input.aimLock`, a deterministic replay bit; aim-by-steering) and a fixed on-screen **FIRE
+  button** is drawn (`boot.ts`, gated on `touchActive()`).
+- Music: `client/juice.ts` `Music` (a single looping `<audio>` from `public/music/`). `trackForState`
+  picks the track from the frame snapshot — a live boss → the boss track (overrides), the Altar → SILENCE,
+  else the area track by floor. `setTrack` only swaps when the id changes, so a tear within an area keeps
+  the song playing (it never restarts). SFX stay synthesised (`Sfx`); music is separate.
 - Render primitives ("boil" hand-drawn jitter): `client/render/doodle.ts`; everything else in
   `client/render/`. Palette: `shared/palette.ts` (the only colours allowed).
 - **Ink Ammo** (the cosmetic currency — see the dedicated section below): earning formula `sim/ink.ts`
@@ -176,6 +202,38 @@ Player-drawn emblems are a low-res N×N grid (`shared/emblem.ts`) — the low-re
 moderation gate; a server `reportEmblem` (clears + unequips) is the second. The customized tank +
 emblem surface on the leaderboard avatar, gallery pins, room-author signature, and the defeat card
 (`client/TankAvatar.tsx`). Full design + per-phase record: `INK-PLAN.md`.
+
+## The Endgame — the Altar, the pencil & The Cover (rules to protect)
+
+A Binding-of-Isaac-style secret ending on the **Daily** run. Full integration map + per-phase record:
+`ENDGAME-PLAN.md`. The run map: `Boss 1 → Altar → Boss 3 → Altar → (both Monuments) full pencil →
+Boss 4 → tear to The Cover (full pencil only) → the Student`. Rules that hold it together:
+
+1. **The Altar** (`RoomKind.Altar`, after bosses on floors 0 & 2) holds two things: the **Red-Pen Pact**
+   (3 seeded stat boosts, take one for a heart — `takePact`, gated `hp > 1` so it's never lethal) and
+   the **Monument** (a dormant tank statue; shoot it `MONUMENT.wakeHits`× to wake it into a 3-spread
+   tank-boss that drops a pencil piece — NO heal). Both are **skippable**: a dormant Monument doesn't
+   gate the room (`roomCleared` treats `monumentDormant` as clear), so the tear is open from entry.
+2. **Press Harder** (`Stat.PressHarder`, id 7) is the ONLY damage-up and is **boss-only** — threaded
+   into every boss-damage site via `bossHitDamage()`. Kept OUT of the normal `STAT_IDS` roll (Altar-
+   exclusive) and **guaranteed ≥1 per run** (`resolvePactOffers` forces it into the 2nd Altar if the
+   1st lacked it — deterministic).
+3. **The pencil is a KEY, not a weapon** (`pencilPieces` 0–2, run-scoped). Two Monuments = the full
+   pencil, which only opens The Cover. After Boss 4 a Cover tear appears: with the pencil it enters
+   The Cover, without it the run ends at the normal `Won` (the tear renders sealed). Even WITH the
+   pencil there's a second `finishExit` tear to decline and end at `Won`.
+4. **Lamination** is the ONLY over-cap HP: `player.lamination` (=`LAMINATION_LAYERS` on Cover entry).
+   ALL player damage funnels through `world.ts` `hurtPlayer`, which pops a lamination layer before hp.
+5. **The Student** (`BossKind.Student`, on The Cover) is a pure bullet-hell with **NO adds** — multi-
+   phase by HP fraction (pencil → pen → compass → eraser) + ruler sweeps. Reduced-motion changes how
+   bullets are DRAWN, never the COUNT (determinism / shared daily).
+6. **Server-authoritative score + badge.** Clearing the Cover adds `COVER_BAND` (the top score path).
+   `reachedCover` is sim-derived; the "reached The Cover" badge is set ONLY from the re-simulated run
+   in `bankRun` (Daily only) → `server/core/cover.ts`, never from the client. Surfaced on the
+   leaderboard row + a Cover flair that outranks the depth rank.
+
+Run-scoped endgame state (Pacts, the heart cost, pencil pieces, lamination) lives in the sim and
+resets per run (`restart`); only the final score + badge persist. Keep it that way.
 
 ## Working agreements
 
