@@ -199,8 +199,9 @@ const SLOT_LABEL: Record<CosmeticSlotId, string> = {
 };
 
 const SLOT_HINT: Record<CosmeticSlotId, string> = {
-  ink: 'hull line + your shot colour',
-  coat: 'body fill',
+  ink: 'hull line, body fill + your shot colour',
+  coat: 'body fill', // legacy slot — no longer shown (COSMETIC_SLOTS omits it); kept for the type
+
   hat: 'barrel-end attachment',
   emblem: 'hull insignia',
   defeat: 'how you crumple',

@@ -14,16 +14,17 @@ The player tank starts with **5 HP** (`PLAYER.startHp`); a slain boss drops a he
 restores 1 HP (capped at the max). Health is rendered as crumple scribbles on the tank + the HUD
 "armour" pips.
 
-Game modes (chosen from a menu, `state.ts` `Mode`):
-- **Daily** — the fixed 4 floors (5/6/6/7 enemy rooms, `ENEMY_ROOMS_PER_FLOOR`) + a Barracks + a boss
-  each, plus the ENDGAME (see below). Daily shared seed + Redis leaderboards; players author & vote on
-  community rooms injected into the run.
-- **Infinite Notebook** — endless: a section = 9 random stages → boss → an Item reward room
-  (heal/new-gun/stat-up), repeating & escalating forever. Sections are generated on demand
-  (`gen.ts` `buildInfiniteSection`); the run only ends on death and reveals max depth. No leaderboard.
-- **CoverTest** (`Mode.CoverTest`, id 2) — **TEMPORARY**: a one-room dungeon that drops straight onto
-  The Cover vs. the Student, for tuning the bullet-hell. Marked as throwaway; never submits to the
-  leaderboard or earns the badge (only `Mode.Daily` does). Expected to be removed after testing.
+Game modes (`state.ts` `Mode`). **Only Daily is offered in the menu now**; the other two are RETIRED
+(menu-hidden) but their `Mode` ids are kept — ids are serialized into replays/Redis, so the enum is
+append-only (don't renumber/delete). Their sim/gen code still exists and is reachable by id.
+- **Daily** — the ONLY selectable mode: the fixed 4 floors (5/6/6/7 enemy rooms, `ENEMY_ROOMS_PER_FLOOR`)
+  + a Barracks + a boss each, plus the ENDGAME (see below). Daily shared seed + Redis leaderboards;
+  players author & vote on community rooms injected into the run.
+- **Infinite Notebook** (`Mode.Infinite`, id 1) — RETIRED / menu-hidden. Endless sections
+  (`gen.ts` `buildInfiniteSection`); dead code paths in `game.tsx` (`mode === Mode.Infinite`) are
+  unreachable now but left intact.
+- **CoverTest** (`Mode.CoverTest`, id 2) — RETIRED / menu-hidden. A one-room drop straight onto The
+  Cover vs. the Student (was a bullet-hell tuning mode).
 
 **Room difficulty is a points BUDGET, not a headcount.** Each foe kind has a `FOE_VALUE`
 (`constants.ts`); a room rolls a random target within its floor's `FLOOR_DIFFICULTY` band (Margins
@@ -101,12 +102,16 @@ local build — those are human verification steps.
   flow + room loading + offer/heal application + on-demand infinite sections: `sim/state.ts`.
 - The master step + all combat/terrain/fire/pen/stat logic + the laser hitscan/mark/detonate:
   `sim/update.ts`.
-- Enemies: `sim/foes.ts` (16 `FoeKind`s; most 1 HP, the black tank & glob mother are 2). Beyond the
+- Enemies: `sim/foes.ts` (17 `FoeKind`s; most 1 HP, the black tank & glob mother are 2). Beyond the
   core roster there are early-page-only creatures (floors 0–1: **Crumple** wall-bouncing roller,
-  **Inkling** timid fleer, **PaperClip** harmless skitterer, **DoodleSprout** stationary spawner —
+  **Inkling** timid fleer, **PaperClip** skitterer (no shot, but jabs on contact), **DoodleSprout** stationary spawner —
   it only buds into OPEN floor so it can't trap a child in a wall) and late creatures (floors 2–3:
   **StapleGun** burst turret, **SmudgeWraith** invulnerable-on-smudge stalker that smears its own
-  smudge, **GlobMother** splits into children on death). Contact damage splits into KAMIKAZE foes
+  smudge, **GlobMother** splits into children on death). **GlueGunner** (Box Fort / floor 2 ONLY):
+  wanders like a grunt, fires slow HARMLESS glue shots at the player at half the grunt's cadence — the
+  shot deals no damage; where it lands it stamps a `Cell.Glue` tile, and a direct hit sets `player.glue
+  = GLUE_GUNNER.stickFrames` (3s of glue-speed regardless of terrain). Glue bullets carry `Bullet.glue`
+  and render amber (not lethal-green). Contact damage splits into KAMIKAZE foes
   (hit + die: Plane/Doodlebug/Crumple) and persistent contact foes (hit + survive:
   PaperClip/SmudgeWraith/GlobMother) — `CONTACT_FOES`/`KAMIKAZE_FOES` in `update.ts`. Foes born
   mid-tick (sprout buds, glob-mother splits) go through `s.spawnQueue`, drained after the foe loop so
@@ -117,8 +122,9 @@ local build — those are human verification steps.
   is constant** (the final reveal, no alt):
   - Floor 0 — THE BLOT ↔ **THE CRAYON WORM**: a segmented worm of crayons (one `Boss` owns a
     `worms[]` array, so `s.boss` stays singular & the clear-gate is unchanged). It does contact
-    damage, takes damage on ANY segment (not just the head), splits Larry-Jr.-style into FASTER
-    children (per-body `speed`), and bounces off boxes/tape walls.
+    damage, takes damage on ANY segment (not just the head), splits Larry-Jr.-style, and bounces off
+    boxes/tape walls. It's fast from the START and splits at the SAME speed — `WORM.speed` is the old
+    first-split value and `WORM.speedSplitGain === 1` (children inherit the parent's `speed`, no bump).
   - Floor 1 — THE FORTRESS ↔ **THE THREE Rs**: a chalkboard with 3 roaming, firing chalk "eyes"
     (reuses the `turrets[]` array); core shielded until all eyes pop.
   - Floor 2 — THE COOTIE-CATCHER ↔ **THE DICE TOWER**: a hop/charge cube stack that telegraphs a
@@ -135,27 +141,54 @@ local build — those are human verification steps.
   the foe's full radius via `hitsSolid` (not just the centre point) and relocate if a spawn would clip
   a wall — so a tank can't spawn half-buried and stuck. `foeRadius(kind)` (Inkling is bigger).
 - Community rooms: model + (de)serialization (area-tagged `"<floor>|<rows>"`) + validation (incl.
-  reachability/softlock, author-placed tear, per-area enemy allow-list) in `shared/room.ts`;
-  injection (area-matched to the floor) in `sim/ugc.ts` + `sim/state.ts`; storage/voting in
-  `server/core/rooms.ts`; UI (area picker + gated palette) in `client/RoomEditor.tsx` +
-  `RoomGallery.tsx`. **Every spawnable enemy is author-placeable** (`Tile.Enemy*`, ids 90–101,
-  append-only) gated per area to match `KINDS_BY_FLOOR`; the injector reuses the sim's `makeFoe` so
-  authored foes get correct per-kind init.
+  reachability/softlock, author-placed tear, per-area enemy allow-list, and a **difficulty BAND** — the
+  room's total `FOE_VALUE` must land within the area's `[areaDifficultyFloor, areaDifficultyBudget]`
+  (the same `FLOOR_DIFFICULTY` [min,max] the generator rolls), so it's neither a pushover nor a wall of
+  threat) in `shared/room.ts`; injection (area-matched to the floor) in `sim/ugc.ts` + `sim/state.ts`;
+  storage/voting in `server/core/rooms.ts`; UI (area picker + gated palette + live difficulty meter +
+  a non-paintable tape-steel **wall ring** around the drawable grid so the editor matches the played
+  room) in `client/RoomEditor.tsx` + `RoomGallery.tsx`. **Every spawnable `FoeKind` is author-placeable**
+  (`Tile.Enemy*`, ids 90–106 incl. the Box-Fort glue gunner and the formerly system-only pushpin/eraser/
+  doodlebug/black tank, append-only) gated per area to match `KINDS_BY_FLOOR`; only BOSSES stay system-
+  only. The **black tank is capped at ONE per room** (`SINGLETON_ENEMY_TILES`, enforced in `validateRoom`
+  and blocked live in the editor's `paint`), mirroring the sim's "one alive per room" `BLACK_TANK` rule.
+  The injector reuses the sim's `makeFoe` so authored foes get correct per-kind init. Because the board is
+  a fixed `ROOM+2` grid, the authored room always centres with a 1-cell border, so authored edge tiles
+  never fall onto the frame.
 - **The ENDGAME** (the Altar, the pencil, The Cover — see the dedicated section below): added to the
   Daily run. Lives across `sim/gen.ts` (Altar rooms after bosses 1 & 3, a Cover room after Boss 4),
   `sim/state.ts` (load/gate/`takePact`/`hasFullPencil`/`finishExit`), `sim/boss.ts` (Monument +
   Student), `sim/update.ts` (Press-Harder damage, lamination via `world.ts` `hurtPlayer`), `score.ts`
-  (the Cover score band), and `server/core/cover.ts` + `flair.ts` (the server-validated badge). Full
-  per-phase record in `ENDGAME-PLAN.md`.
-- Input: `client/input.ts` — desktop WASD+mouse, mobile twin-stick. On touch the turret **locks to the
-  hull** (`Input.aimLock`, a deterministic replay bit; aim-by-steering) and a fixed on-screen **FIRE
-  button** is drawn (`boot.ts`, gated on `touchActive()`).
-- Music: `client/juice.ts` `Music` (a single looping `<audio>` from `public/music/`). `trackForState`
-  picks the track from the frame snapshot — a live boss → the boss track (overrides), the Altar → SILENCE,
-  else the area track by floor. `setTrack` only swaps when the id changes, so a tear within an area keeps
-  the song playing (it never restarts). SFX stay synthesised (`Sfx`); music is separate.
+  (the Cover score band), and `server/core/cover.ts` + `flair.ts` (the server-validated badge). The
+  Monument's pencil piece is a **physical pickup**: on death it pushes a `PencilDrop` at the death point
+  (`s.pencilDrops`), and `update.ts` `updatePencilDrops` banks it into `pencilPieces` (cap 2) when the
+  player WALKS OVER it (no magnet, mirrors `updateHealthDrops`). Rendered LARGE with a white outline in
+  `render/scene.ts`. Full per-phase record in `ENDGAME-PLAN.md`.
+- Input: `client/input.ts` — desktop WASD+mouse; mobile is a **twin fixed-pad twin-stick** (LEFT pad
+  drives, RIGHT pad aims the turret via `Input.aimStick`/`aimAngleMilli` and **auto-fires** while held).
+  `Input.aimLock` still points the turret at the hull when the right pad is idle. Both aim signals are
+  integer-quantised (deterministic replay bits). The pads live in the bottom control strip and are drawn
+  on a fixed overlay canvas in `boot.ts` (`input.pads()`); `boot.ts` also lays tap zones (`input.setTapZones`,
+  `TapZone` has `pick`/`swap`/`reload`) over the Barracks/Altar pick cards and two action buttons in the
+  strip BELOW the board — **swap pen** (right of centre, when >1 pen) and **reload** to its left (when the
+  active pen `usesMagazine`). Board is a **fixed size on every device** (`GRID_COLS/GRID_ROWS = ROOM+2` in
+  `boot.ts`); `computeDims` ignores the viewport (which only drives the display scale) so phone == computer.
+  The board is **pinned to the TOP** (`#stage` uses `align-items:start`, a Game-Boy layout — screen up,
+  the pads/buttons collect below); `boot.ts` `setPaused` holds the sim clock while a menu/pause overlay is up.
+- Music: **procedurally synthesised** (NO asset files) — the `Music` class lives in `client/music.ts`
+  (a WebAudio look-ahead "school-march" engine, one `THEMES` recipe per track) and is re-exported from
+  `client/juice.ts`. `trackForState` (in `juice.ts`) picks the track id from the frame snapshot — a live
+  boss → boss track (overrides), the Altar → SILENCE, `dead` → SILENCE (music cuts on crumple), else the
+  area track by floor. `setTrack` only swaps when the id changes, so a tear within an area keeps the song
+  playing (never restarts). The old `public/music/*` files are unused (the `Track` string values are now
+  opaque theme ids; `Music` keys `THEMES` by those literals, guarded by `Record<NonNullable<TrackId>,…>`).
+  SFX stay synthesised (`Sfx`). Presentation-only, like SFX — may use `Math.random`, never touches the sim.
 - Render primitives ("boil" hand-drawn jitter): `client/render/doodle.ts`; everything else in
   `client/render/`. Palette: `shared/palette.ts` (the only colours allowed).
+- Death flow (`boot.ts`): on `Phase.Dead` the results overlay is **deferred** — the score/replay is
+  captured at the instant of death but `onRunEnd` only fires once the equipped Defeat animation has
+  fully played (`DEFEAT_FRAMES`), so the whole animation shows before the end screen. Wins surface
+  results immediately (no defeat to watch); restarting mid-animation clears the pending result.
 - **Ink Ammo** (the cosmetic currency — see the dedicated section below): earning formula `sim/ink.ts`
   (pure), run replay encode/decode `sim/replay.ts`. Ink is accumulated directly into
   `GameState.inkCollected` as enemies die (`update.ts` `tallyFoeKill`/boss-death) — there are NO
@@ -164,11 +197,29 @@ local build — those are human verification steps.
   profiles `server/core/cosmetics.ts`, `ink` tRPC router in `server/trpc.ts`. Client: shop + emblem
   pad `client/Shop.tsx`, cosmetic rendering `client/render/cosmetics.ts`, reusable tank avatar
   `client/TankAvatar.tsx`.
+- **Live score**: `render/hud.ts` `drawScore` (top-centre, compact `2.2M` form) recomputes `computeScore`
+  every frame (`won:false` mid-run). A room clearing (depth rise) fires a chime + a scale/colour pop —
+  `juice.ts` `applyJuice` calls `sfx.scoreUp()` + `kickScorePop()`; `drawScore` reads `scorePop()`.
+- **Bestiary** (menu field guide): static catalog `shared/bestiary.ts` (values pull from `FOE_VALUE`; the
+  Student + Monument are deliberately omitted). Thumbnails reuse the REAL sprite renderers via
+  `client/render/bestiaryThumb.ts` (foes via `makeFoe`; bosses spawned on a scratch game + `drawBoss`,
+  cropped). UI `client/Bestiary.tsx`.
+- **First-run tutorial** (`client/Tutorial.tsx`) + **pause/legend** (`client/PauseMenu.tsx`, Esc/P): a
+  card sequence, NOT a scripted sim room (keeps determinism/replay untouched). The tutorial auto-shows
+  once (gated by the server flag), then flags it seen.
+- **Per-user progress** (`server/core/progress.ts`): the tutorial-seen flag + the **daily streak**
+  (consecutive UTC days; `touchStreak` on a Daily leaderboard-submit, `getStreak` for the menu). tRPC
+  `progress` router. **Share a run** as a Reddit comment (`server/core/share.ts`, `share` router) — posted
+  AS THE USER on the post, one comment per run (idempotent by replay-hash token). Both shown in `game.tsx`
+  (streak badge + `💬 share` button on the results overlay).
 
 ## Ink Ammo — the cosmetic economy (rules to protect)
 
-A currency ("Ink") earned by playing, spent in a hub shop on a **5-slot cosmetic loadout**. Four
-invariants hold it together — don't break them:
+A currency ("Ink") earned by playing, spent in a hub shop on a **4-slot cosmetic loadout** (Ink,
+Muzzle/`Hat`, Emblem, Defeat — the **Coat slot is retired**: the body is now filled by the equipped Ink
+colour, `Coat` is omitted from `COSMETIC_SLOTS` and its `coat_*` items removed from the catalog, though
+the `CosmeticSlot.Coat` KEY stays for the append-only `CosmeticSlotId`). Four invariants hold it
+together — don't break them:
 
 1. **Server-authoritative ink.** The client NEVER sends an ink amount. On run end it sends the run's
    encoded **input replay** (`sim/replay.ts`); the server **re-simulates** the run (`createGame` +
@@ -179,22 +230,28 @@ invariants hold it together — don't break them:
    what you see IS what banks. The wallet is written in exactly two places — `bankRun` (earned) and
    `buyCosmetic` (catalog-price debit). Any new ink path must keep this boundary.
    - Because `inkCollected` is accumulated deterministically in the sim, the server replay reproduces
-     it exactly. Replay determinism depends on the sim: aim is quantised to integers at the input
-     boundary (`input.ts`) so the stream is byte-reproducible; a mid-run canvas resize invalidates the
-     replay (`boot.ts`); Daily replays with the community pool the client played (sent in the bank
-     payload). (`killsByFloor`/`bossKillsByFloor` are still tracked for stats but no longer drive ink.)
+     it exactly. Replay determinism depends on the sim: aim (mouse + the mobile aim-stick angle) is
+     quantised to integers at the input boundary (`input.ts`) so the stream is byte-reproducible. The
+     board is a FIXED size now, so a resize/orientation change no longer re-lays the room (`refitRoom`
+     never fires mid-run) and the replay stays valid — `boot.ts` locks the dims at run start and the
+     `replayValid=false` resize path is gone. Daily replays with the community pool the client played
+     (sent in the bank payload). (`killsByFloor`/`bossKillsByFloor` are still tracked for stats but no
+     longer drive ink.)
 2. **Cosmetics are PRESENTATION-ONLY.** The equipped loadout + drawn emblem NEVER enter `GameState`
    or the sim (would break the determinism contract + let the server recompute ink). They're fetched
    from the server and threaded `game.tsx` → `boot.ts` → `SceneFlags` → `drawTank` as render data.
    Zero gameplay effect (competitive-leaderboard integrity).
-3. **Locked render order** in `drawTank` (do not reorder): coat fill → **functional stat-doodles (on
-   top of the coat)** → hull outline (ink colour) → turret + muzzle attachment → turret base → emblem.
-   The emblem is painted LAST, centred on the turret-mount cap (so the centre gun mount can't hide it);
-   the muzzle attachment rides the barrel tip (turret-rotated). Stat-mods always sit above the coat so a
-   bought look can't be mistaken for an upgrade.
+3. **Locked render order** in `drawTank` (do not reorder): **body fill (the equipped Ink colour, a
+   translucent wash — `drawBodyFill`)** → **functional stat-doodles (on top of the fill)** → hull
+   outline (ink colour) → turret + muzzle attachment → turret base → emblem. The emblem is painted LAST,
+   centred on the turret-mount cap (so the centre gun mount can't hide it); the muzzle attachment rides
+   the barrel tip (turret-rotated). Stat-mods always sit above the body fill so a bought look can't be
+   mistaken for an upgrade.
 4. **Projectile safety:** the Ink slot tints only the PLAYER's shots (`inkShotColor`); enemy bullets
-   keep the fixed `PALETTE.foe` literal and are never tinted. `inkShotColor` can never resolve to
-   `PALETTE.foe` (a test enforces it across the whole catalog).
+   keep a fixed literal and are never Ink-tinted — `inkShotColor` can never resolve to `PALETTE.foe` (a
+   test enforces it across the catalog). (Foe bullets DO tint to their firing foe: `Bullet.src` colours
+   Red-Tank shots crimson and Black-Tank shots coal in `scene.ts` — a readability tell, not the Ink
+   slot; the glue-gunner shot is amber via `Bullet.glue`.)
 
 Other notes: cosmetic ids + `CosmeticSlot` values are **append-only** (serialized into Redis owned/
 loadout) — note the slot id `Hat` now renders as a *muzzle attachment*; the id stayed for back-compat.

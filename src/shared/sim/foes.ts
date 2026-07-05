@@ -16,6 +16,7 @@ import {
   STAPLE_GUN,
   SMUDGE_WRAITH,
   GLOB_MOTHER,
+  GLUE_GUNNER,
   FLOOR_DIFFICULTY,
   INFINITE_DIFFICULTY_PER_SECTION,
   foeBaseHp,
@@ -58,6 +59,7 @@ const KINDS_BY_FLOOR: readonly (readonly FoeKindId[])[] = [
     FoeKind.RedTank,
     FoeKind.StapleGun,
     FoeKind.SmudgeWraith,
+    FoeKind.GlueGunner, // Box Fort only — the glue tank
   ],
   // The Last Page: the full late roster, adding erasers + the Glob Mother
   [
@@ -377,6 +379,25 @@ const fireAt = (
     pierce, // for foe bullets: >0 means "passes through walls" (BLACK TANK)
     bounced: false,
     boxBounced: false,
+    src: f.kind, // presentation: tints the shot to its foe's colour (red/black tank)
+  });
+};
+
+/** Fire a GLUE shot (no damage; stamps a Glue tile where it lands, gums the player on a direct hit). */
+const fireGlueAt = (s: GameState, f: Foe, ang: number): void => {
+  s.bullets.push({
+    x: f.x + Math.cos(ang) * 16,
+    y: f.y + Math.sin(ang) * 16,
+    vx: Math.cos(ang) * GLUE_GUNNER.shotSpeed,
+    vy: Math.sin(ang) * GLUE_GUNNER.shotSpeed,
+    bnc: 0,
+    life: FOE_BULLET.life,
+    foe: true,
+    pen: PenId.Pencil,
+    pierce: 0,
+    bounced: false,
+    boxBounced: false,
+    glue: true,
   });
 };
 
@@ -626,7 +647,8 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
       break;
     }
     case FoeKind.PaperClip: {
-      // skitters in quick short hops in random directions; harmless (contact-only). Pure movement.
+      // skitters in quick short hops in random directions; deals damage on CONTACT (see CONTACT_FOES
+      // in update.ts) but has no shot of its own. Pure movement here.
       f.turn--;
       if (f.turn <= 0) {
         f.dir = rng.range(0, Math.PI * 2);
@@ -728,6 +750,24 @@ export const stepFoe = (s: GameState, f: Foe, rng: Rng): void => {
         f.y + Math.sin(f.dir) * GLOB_MOTHER.speed
       );
       f.ang = f.dir;
+      break;
+    }
+    case FoeKind.GlueGunner: {
+      // wanders like a scribble grunt, but fires a SLOW HARMLESS glue shot straight at the player at
+      // half the grunt's rate. The shot deals no damage — it stamps a Glue tile where it lands, and a
+      // direct hit gums the player (handled in updateFoeBullets). Aims precisely (no spread).
+      f.turn--;
+      if (f.turn <= 0) {
+        f.dir = rng.range(0, Math.PI * 2);
+        f.turn = 30 + rng.range(0, 50);
+      }
+      moveCircle(s, f, f.x + Math.cos(f.dir) * FOE.speed, f.y + Math.sin(f.dir) * FOE.speed);
+      f.ang += (((toPlayer - f.ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * FOE.turnLerp;
+      f.fire--;
+      if (f.fire <= 0) {
+        f.fire = GLUE_GUNNER.fireMin + rng.range(0, GLUE_GUNNER.fireRange);
+        fireGlueAt(s, f, toPlayer);
+      }
       break;
     }
     case FoeKind.Scribble:

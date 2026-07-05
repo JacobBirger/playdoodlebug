@@ -205,8 +205,9 @@ export const INKLING = {
 } as const;
 
 /**
- * PAPER CLIP (FoeKind.PaperClip): skitters in quick short hops in random directions. Effectively
- * harmless (contact-only); a lively warm-up target that rewards leading your shots.
+ * PAPER CLIP (FoeKind.PaperClip): skitters in quick short hops in random directions. It has no shot,
+ * but it JABS you on contact (a persistent CONTACT_FOE in update.ts) — a lively warm-up target that
+ * rewards leading your shots and still punishes letting it skitter into you.
  */
 export const PAPERCLIP = {
   /** hop speed (px/frame) while skittering */
@@ -272,6 +273,22 @@ export const GLOB_MOTHER = {
   scatter: 22,
 } as const;
 
+/**
+ * GLUE GUNNER (FoeKind.GlueGunner): a Box-Fort tank that wanders like a scribble grunt but fires SLOW,
+ * HARMLESS glue shots straight at the player at HALF the grunt's fire rate. Its shot deals no damage —
+ * wherever it lands it stamps a Glue tile (slowing floor), and a direct hit GUMS the player: glue-speed
+ * movement for `stickFrames` regardless of the tile underfoot, then back to normal.
+ */
+export const GLUE_GUNNER = {
+  /** frames the player stays gummed after a direct hit (3s at 60Hz) — glue speed regardless of terrain */
+  stickFrames: 180,
+  /** glue-shot speed (px/frame) — a slow, easy-to-read lob */
+  shotSpeed: 3,
+  /** frames between shots (min + rng up to range). ~2× the Scribble grunt's cadence = "half as often". */
+  fireMin: 150,
+  fireRange: 120,
+} as const;
+
 /** Base hit points for a foe kind — 1 for every grunt (one-hit), 2 for the BLACK TANK & GLOB MOTHER. */
 export const foeBaseHp = (kind: number): number =>
   kind === FoeKind.BlackTank
@@ -302,6 +319,7 @@ export const FOE_VALUE: Record<number, number> = {
   [FoeKind.StapleGun]: 3,
   [FoeKind.SmudgeWraith]: 2,
   [FoeKind.GlobMother]: 4,
+  [FoeKind.GlueGunner]: 3, // no damage, but the glue tiles + gum are a real area-control nuisance
 };
 
 /** Difficulty value of a single foe kind (defaults to 3 for any unlisted kind). */
@@ -534,11 +552,12 @@ export const WORM = {
   /** head radius (the weak point); tail links taper toward this from a slightly larger barrel */
   headR: 13,
   segR: 11,
-  /** head travel speed, px/frame (the FULL-LENGTH starting worm) */
-  speed: 1.9,
-  /** each split makes the children faster: speed = base × (speedSplitGain ^ generation), capped */
-  speedSplitGain: 1.35,
-  /** hard cap on worm speed so deep splits stay fair to dodge */
+  /** head travel speed, px/frame — the FULL-LENGTH starting worm now moves at what USED to be its
+   *  first-split speed (old base 1.9 × old speedSplitGain 1.35), so it's a threat from the opening. */
+  speed: 2.565,
+  /** splits NEVER change speed now (children keep the parent's speed) — set to 1 so childSpeed = speed */
+  speedSplitGain: 1,
+  /** hard cap on worm speed (unused now that splits don't accelerate; kept ≥ speed so it never clamps) */
   maxSpeed: 4.2,
   /** how sharply the head steers toward its current heading each frame (0..1) */
   steer: 0.06,

@@ -6,10 +6,12 @@ import {
   ROOM_ROWS,
   Tile,
   PAINTABLE_TILES,
+  areaDifficultyBudget,
   emptyRoom,
   enemiesForFloor,
   enemyTileToFoeKind,
   isEnemyTile,
+  roomDifficulty,
   roomFloor,
   serializeRoom,
   deserializeRoom,
@@ -54,13 +56,58 @@ describe('community room model', () => {
   });
 
   it('accepts a sensible room (open floor + a few enemies + a reachable tear)', () => {
-    const r = emptyRoom();
+    const r = emptyRoom(); // Detention: needs to land in the [15..22]-pt band
     r.tiles[2]![2] = Tile.EnemyScribble;
     r.tiles[3]![6] = Tile.EnemyScribble;
+    r.tiles[3]![10] = Tile.EnemyScribble;
+    r.tiles[7]![3] = Tile.EnemyScribble;
+    r.tiles[7]![11] = Tile.EnemyScribble; // 5 × 3 = 15 pts, the band's floor
     r.tiles[5]![5] = Tile.Cardboard;
     r.tiles[5]![6] = Tile.Cardboard;
     r.tiles[8]![8] = Tile.Tear;
     expect(validateRoom(r).ok).toBe(true);
+  });
+
+  it('caps difficulty by VALUE not headcount — over the area budget is rejected', () => {
+    const r = emptyRoom(); // Detention, budget 22; scribbles are 3 pts each
+    r.tiles[8]![8] = Tile.Tear;
+    // 8 scribbles = 24 pts > 22 budget (and only 8 enemies, well under any old count cap)
+    const spots: Array<[number, number]> = [
+      [1, 1],
+      [1, 3],
+      [1, 5],
+      [1, 7],
+      [1, 9],
+      [1, 11],
+      [1, 13],
+      [3, 1],
+    ];
+    for (const [y, x] of spots) r.tiles[y]![x] = Tile.EnemyScribble;
+    expect(roomDifficulty(r)).toBeGreaterThan(areaDifficultyBudget(r.floor));
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/difficult/i);
+  });
+
+  it('accepts a room right at the area difficulty budget', () => {
+    const r = emptyRoom(); // budget 22; 7 scribbles = 21 pts, just under
+    r.tiles[8]![8] = Tile.Tear;
+    const spots: Array<[number, number]> = [
+      [1, 1],
+      [1, 3],
+      [1, 5],
+      [1, 7],
+      [1, 9],
+      [1, 11],
+      [1, 13],
+    ];
+    for (const [y, x] of spots) r.tiles[y]![x] = Tile.EnemyScribble;
+    expect(roomDifficulty(r)).toBeLessThanOrEqual(areaDifficultyBudget(r.floor));
+    expect(validateRoom(r).ok).toBe(true);
+  });
+
+  it('a higher-tier area allows a tougher room than a lower one', () => {
+    expect(areaDifficultyBudget(3)).toBeGreaterThan(areaDifficultyBudget(0));
   });
 
   it('rejects a room with no tear (no exit)', () => {
@@ -81,7 +128,11 @@ describe('community room model', () => {
 
   it('rejects a tear walled off behind tape (exit unreachable)', () => {
     const r = emptyRoom();
-    r.tiles[6]![8] = Tile.EnemyScribble; // reachable enemy out in the open
+    r.tiles[6]![8] = Tile.EnemyScribble; // reachable enemies out in the open (clear the difficulty floor)
+    r.tiles[6]![10] = Tile.EnemyScribble;
+    r.tiles[6]![12] = Tile.EnemyScribble;
+    r.tiles[8]![8] = Tile.EnemyScribble;
+    r.tiles[8]![10] = Tile.EnemyScribble; // 5 × 3 = 15 pts, so reachability is the only failure
     // box the tear into the top-left corner with tape
     for (let i = 0; i < 4; i++) {
       r.tiles[3]![i] = Tile.Tape;
@@ -157,9 +208,14 @@ describe('community room model', () => {
   });
 
   it('accepts the same red-tank room once its area is the box fort', () => {
-    const r = emptyRoom(2);
-    r.tiles[2]![2] = Tile.EnemyRedTank;
+    const r = emptyRoom(2); // The Box Fort: band [20..25] pts
+    r.tiles[2]![2] = Tile.EnemyRedTank; // 4
     r.tiles[3]![6] = Tile.EnemyScribble;
+    r.tiles[3]![10] = Tile.EnemyScribble;
+    r.tiles[6]![3] = Tile.EnemyScribble;
+    r.tiles[6]![7] = Tile.EnemyScribble;
+    r.tiles[6]![11] = Tile.EnemyScribble;
+    r.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +4 = 22 pts
     r.tiles[8]![8] = Tile.Tear;
     expect(validateRoom(r).ok).toBe(true);
   });
@@ -213,8 +269,14 @@ describe('community room model', () => {
 
   it('validateRoom accepts a new enemy in its area and rejects it in the wrong one', () => {
     // a Staple Gun belongs in the Box Fort (floor 2), not the Margins (floor 0)
-    const ok = emptyRoom(2);
-    ok.tiles[2]![2] = Tile.EnemyStapleGun;
+    const ok = emptyRoom(2); // Box Fort band [20..25]
+    ok.tiles[2]![2] = Tile.EnemyStapleGun; // 3
+    ok.tiles[3]![6] = Tile.EnemyScribble;
+    ok.tiles[3]![10] = Tile.EnemyScribble;
+    ok.tiles[6]![3] = Tile.EnemyScribble;
+    ok.tiles[6]![7] = Tile.EnemyScribble;
+    ok.tiles[6]![11] = Tile.EnemyScribble;
+    ok.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +3 = 21 pts
     ok.tiles[8]![8] = Tile.Tear;
     expect(validateRoom(ok).ok).toBe(true);
 
@@ -248,6 +310,59 @@ describe('community room model', () => {
     }
   });
 
+  it('every spawnable FoeKind (except bosses) is author-placeable in some area', () => {
+    // gather every enemy tile across all areas, map to FoeKind, and assert it covers the whole roster
+    const placeableKinds = new Set<number>();
+    for (const a of AREAS) for (const t of a.enemies) placeableKinds.add(enemyTileToFoeKind(t));
+    const allKinds = Object.values(FoeKind);
+    for (const k of allKinds) expect(placeableKinds.has(k)).toBe(true);
+    expect(placeableKinds.size).toBe(allKinds.length);
+  });
+
+  it('the formerly system-only foes are now placeable (pushpin/eraser/doodlebug/black tank)', () => {
+    expect(enemiesForFloor(2)).toContain(Tile.EnemyPushpin);
+    expect(enemiesForFloor(3)).toContain(Tile.EnemyPushpin);
+    expect(enemiesForFloor(2)).toContain(Tile.EnemyDoodlebug);
+    expect(enemiesForFloor(3)).toContain(Tile.EnemyDoodlebug);
+    // eraser + black tank are Last-Page-only (mirrors the sim's KINDS_BY_FLOOR / BLACK_TANK.floor)
+    expect(enemiesForFloor(2)).not.toContain(Tile.EnemyEraser);
+    expect(enemiesForFloor(3)).toContain(Tile.EnemyEraser);
+    expect(enemiesForFloor(2)).not.toContain(Tile.EnemyBlackTank);
+    expect(enemiesForFloor(3)).toContain(Tile.EnemyBlackTank);
+  });
+
+  it('enemyTileToFoeKind maps the formerly-system-only markers', () => {
+    expect(enemyTileToFoeKind(Tile.EnemyPushpin)).toBe(FoeKind.Pushpin);
+    expect(enemyTileToFoeKind(Tile.EnemyEraser)).toBe(FoeKind.Eraser);
+    expect(enemyTileToFoeKind(Tile.EnemyDoodlebug)).toBe(FoeKind.Doodlebug);
+    expect(enemyTileToFoeKind(Tile.EnemyBlackTank)).toBe(FoeKind.BlackTank);
+  });
+
+  it('accepts exactly ONE black tank in the Last Page', () => {
+    const r = emptyRoom(3); // Last Page band [25..28]; black tank is 8 pts
+    r.tiles[2]![2] = Tile.EnemyBlackTank; // 8
+    r.tiles[3]![6] = Tile.EnemyScribble;
+    r.tiles[3]![10] = Tile.EnemyScribble;
+    r.tiles[6]![3] = Tile.EnemyScribble;
+    r.tiles[6]![7] = Tile.EnemyScribble;
+    r.tiles[6]![11] = Tile.EnemyScribble;
+    r.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +8 = 26 pts, inside [25..28]
+    r.tiles[8]![8] = Tile.Tear;
+    expect(validateRoom(r).ok).toBe(true);
+  });
+
+  it('rejects a SECOND black tank in the same room', () => {
+    const r = emptyRoom(3);
+    r.tiles[2]![2] = Tile.EnemyBlackTank; // 8
+    r.tiles[2]![6] = Tile.EnemyBlackTank; // 8 → two of them
+    r.tiles[6]![6] = Tile.EnemyScribble;
+    r.tiles[6]![10] = Tile.EnemyScribble;
+    r.tiles[8]![8] = Tile.Tear;
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/one black tank/i);
+  });
+
   it('cardboard does NOT count as a softlock wall (you can shoot through it)', () => {
     const r = emptyRoom();
     const cx = Math.floor(ROOM_COLS / 2);
@@ -262,6 +377,10 @@ describe('community room model', () => {
       r.tiles[cy + dy]![cx + dx] = Tile.Cardboard; // breakable ring — still escapable
     }
     r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[2]![6] = Tile.EnemyScribble;
+    r.tiles[2]![10] = Tile.EnemyScribble;
+    r.tiles[8]![2] = Tile.EnemyScribble;
+    r.tiles[8]![12] = Tile.EnemyScribble; // 5 × 3 = 15 pts, Detention's floor
     r.tiles[8]![8] = Tile.Tear;
     expect(validateRoom(r).ok).toBe(true);
   });

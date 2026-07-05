@@ -8,6 +8,8 @@ import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { getRecentTanks, recordTank } from './core/gallery';
 import { bankRun, getWallet } from './core/ink';
+import { getStreak, touchStreak, hasSeenTutorial, markTutorialSeen } from './core/progress';
+import { shareRun } from './core/share';
 import {
   buyCosmetic,
   equipCosmetic,
@@ -156,7 +158,48 @@ export const appRouter = t.router({
             pens: input.build.pens,
           });
         }
-        return { ok: true as const, rank, players };
+        // the daily streak counts a real Daily run — extend/reset it and report the result.
+        const streak = await touchStreak(username);
+        return { ok: true as const, rank, players, streak };
+      }),
+  }),
+
+  /** Per-user progress: the first-run tutorial flag + the daily streak (the come-back-tomorrow hook). */
+  progress: t.router({
+    get: publicProcedure.query(async () => {
+      const username = await reddit.getCurrentUsername();
+      if (!username) return { seenTutorial: true, streak: { current: 0, best: 0 } }; // signed-out: no tutorial
+      const [seenTutorial, streak] = await Promise.all([
+        hasSeenTutorial(username),
+        getStreak(username),
+      ]);
+      return { seenTutorial, streak };
+    }),
+    seenTutorial: publicProcedure.mutation(async () => {
+      const username = await reddit.getCurrentUsername();
+      if (username) await markTutorialSeen(username);
+      return { ok: true as const };
+    }),
+  }),
+
+  /** Share a finished run as a Reddit comment on the post (posted as the user; one per run). */
+  share: t.router({
+    run: publicProcedure
+      .input(
+        z.object({
+          depth: z.number().int().min(0).max(64),
+          seconds: z.number().int().min(0).max(60 * 60 * 6),
+          won: z.boolean(),
+          reachedCover: z.boolean(),
+          total: z.number().int().min(0),
+          line: z.string().max(200),
+          token: z.string().min(1).max(64),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const username = await reddit.getCurrentUsername();
+        if (!username) return { ok: false as const, reason: 'sign in to share' };
+        return await shareRun(username, input);
       }),
   }),
 

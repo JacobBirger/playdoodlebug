@@ -77,7 +77,16 @@ describe('The Monument — wake mechanic', () => {
 });
 
 describe('The Monument — the fight & the pencil', () => {
-  /** Wake the Monument, then kill it with raw hits; returns the game post-death-tick. */
+  /** Walk the player onto a dropped pencil piece and step a tick so it's banked into pencilPieces. */
+  const collectPencil = (game: Game): void => {
+    const drop = game.state.pencilDrops[0];
+    if (!drop) return;
+    game.state.player.x = drop.x;
+    game.state.player.y = drop.y;
+    update(game, emptyInput());
+  };
+
+  /** Wake the Monument, kill it, then WALK OVER the dropped pencil piece to collect it. */
   const wakeAndKill = (game: Game): void => {
     for (let i = 0; i < MONUMENT.wakeHits; i++) hitBossOnce(game);
     // park the player away so the awake Monument's drift/contact doesn't interfere with the kill
@@ -85,16 +94,29 @@ describe('The Monument — the fight & the pencil', () => {
     game.state.player.y = (ROWS - 2) * CELL;
     let guard = 0;
     while (game.state.boss && !game.state.boss.dead && guard++ < 200) hitBossOnce(game);
+    collectPencil(game); // the piece is now a physical pickup — grab it
   };
 
-  it('awake, it takes normal boss damage and on death drops a pencil piece — NO heal', () => {
+  it('on death it DROPS a physical pencil piece (not banked until picked up) — NO heal', () => {
     const game = enterAltar(1, 0);
     const s = game.state;
     expect(s.pencilPieces).toBe(0);
-    wakeAndKill(game);
+    for (let i = 0; i < MONUMENT.wakeHits; i++) hitBossOnce(game);
+    s.player.x = 2 * CELL;
+    s.player.y = (ROWS - 2) * CELL;
+    let guard = 0;
+    while (s.boss && !s.boss.dead && guard++ < 200) hitBossOnce(game);
     expect(s.boss!.dead).toBe(true);
-    expect(s.pencilPieces).toBe(1); // a snapped-pencil half
+    // the piece is on the ground, NOT yet in the wallet — the player parked away from it
+    expect(s.pencilDrops.length).toBe(1);
+    expect(s.pencilPieces).toBe(0);
     expect(s.healthDrops.length).toBe(0); // the Monument drops NO heal
+    // walk onto it → it banks
+    game.state.player.x = s.pencilDrops[0]!.x;
+    game.state.player.y = s.pencilDrops[0]!.y;
+    update(game, emptyInput());
+    expect(s.pencilPieces).toBe(1);
+    expect(s.pencilDrops.length).toBe(0);
   });
 
   it('clearing both Altars assembles the full pencil (2 pieces)', () => {

@@ -8,7 +8,7 @@ import { FoeKind, Stat, type Foe, type Player } from '../../shared/sim/types';
 import { clipSize, reloadFrames, SCORCH } from '../../shared/sim/constants';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
-import { drawCoat, drawEmblem, drawMuzzle, inkColor, type Loadout } from './cosmetics';
+import { drawBodyFill, drawEmblem, drawMuzzle, inkColor, type Loadout } from './cosmetics';
 
 /**
  * Draw the "kid logic" doodle for each passive stat directly onto the hull (design §4: build =
@@ -120,10 +120,10 @@ export const drawTank = (
   ctx.lineWidth = 2;
   for (const sy of [-12, 8]) wrect(ctx, b, -15, sy, 30, 6, 1);
 
-  // 1) base COAT — fills the hull body
-  drawCoat(ctx, b, loadout);
-  // 2) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of the coat so they
-  //    can never be confused with a bought look (they keep their own look/feedback).
+  // 1) BODY FILL — the hull is inked in with the equipped Ink colour (no separate coat)
+  drawBodyFill(ctx, b, loadout);
+  // 2) FUNCTIONAL STAT MODS — the "this makes me faster" doodles, always ON TOP of the body fill so
+  //    they can never be confused with a bought look (they keep their own look/feedback).
   drawStatDoodles(ctx, b, stats);
   // crumple scribbles as it takes damage (functional damage feedback, above cosmetics)
   ctx.lineWidth = 1.6;
@@ -617,6 +617,30 @@ export const drawFoe = (
       }
       break;
     }
+    case FoeKind.GlueGunner: {
+      // an amber "glue tank": scribble-tank hull washed in glue-amber, with a little dripping nozzle.
+      ctx.fillStyle = PALETTE.board;
+      ctx.strokeStyle = PALETTE.boardLine;
+      // treads
+      for (const sy of [-11, 7]) {
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(-13, sy, 26, 5);
+        ctx.globalAlpha = 1;
+      }
+      // hull
+      ctx.globalAlpha = 0.75;
+      ctx.fillRect(-12, -7, 24, 14);
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.2;
+      wrect(ctx, b, -12, -8, 24, 16, 2);
+      // a fat glue tank/reservoir on top + a couple of drip blobs (the tell it's a gluer, not a gun)
+      ctx.fillStyle = 'rgba(210,170,70,0.6)';
+      ctx.beginPath();
+      ctx.arc(-2, 0, 4, 0, Math.PI * 2);
+      ctx.arc(4, 2, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
     case FoeKind.Scribble:
     default: {
       // the baseline scribble-tank silhouette
@@ -658,7 +682,9 @@ export const drawFoe = (
         ? PALETTE.crimson
         : f.kind === FoeKind.BlackTank
           ? PALETTE.coal
-          : PALETTE.ink;
+          : f.kind === FoeKind.GlueGunner
+            ? PALETTE.boardLine
+            : PALETTE.ink;
     ctx.lineWidth = 3;
     const a = Math.atan2(aimAtY - f.y, aimAtX - f.x);
     ctx.save();

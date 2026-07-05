@@ -8,39 +8,97 @@
  */
 import { makeBoil, tickBoil } from './render/doodle';
 import { renderScene } from './render/scene';
-import type { Loadout } from './render/cosmetics';
+import { DEFEAT_FRAMES, type Loadout } from './render/cosmetics';
 import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
-import { Phase, Mode, type Input, type ModeId } from '../shared/sim/types';
+import { Phase, Mode, RoomKind, type Input, type ModeId } from '../shared/sim/types';
+import { usesMagazine } from '../shared/sim/constants';
+import { barracksCardRects, altarCardRects, type CardRect } from './render/hud';
 import { computeScore, type RunScore } from '../shared/sim/score';
 import { encodeReplay, REPLAY_VERSION } from '../shared/sim/replay';
 import { Sfx, Music, makeShake, tickShake, applyJuice, snapshot, type JuiceSnapshot } from './juice';
-import { attachInput, type InputController } from './input';
+import { attachInput, type InputController, type PadView, type TapZone } from './input';
+import { ROOM_COLS, ROOM_ROWS } from '../shared/room';
 
 const CELL = 44;
-const MAX_W = 900;
-const MAX_H = 680;
-const MIN_COLS = 13;
-const MIN_ROWS = 10;
+// The board is a FIXED SIZE on every device — the canonical room (ROOM_COLS×ROOM_ROWS) wrapped in a
+// 1-cell tape border = (ROOM_COLS+2)×(ROOM_ROWS+2). The grid no longer grows to fill the viewport, so a
+// phone and a computer play the EXACT SAME board (the canvas just scales visually to fit each screen via
+// CSS). This makes what the room editor draws match the real playfield 1:1: an authored edge cell lands
+// right beside the wall on every screen (no per-device centring margin).
+const GRID_COLS = ROOM_COLS + 2;
+const GRID_ROWS = ROOM_ROWS + 2;
 const SIM_DT = 1000 / 60; // fixed 60Hz sim
 const MAX_STEPS = 5; // clamp catch-up after a stall so we never spiral
 
 export type GameHandle = {
   stop: () => void;
   setMuted: (m: boolean) => void;
+  /** pause the run: holds the sim clock (time bonus + replay don't advance) and quiets the music */
+  setPaused: (p: boolean) => void;
   /** update the equipped cosmetic loadout + drawn emblem live (after the async shop fetch resolves) */
   setLoadout: (l: Loadout | undefined, emblem?: string | null) => void;
 };
 
 type Dims = { cols: number; rows: number; cell: number; w: number; h: number };
 
-const computeDims = (availW: number, availH: number): Dims => {
-  const maxW = Math.min(availW - 16, MAX_W);
-  const maxH = Math.min(availH - 16, MAX_H);
-  const cols = Math.max(MIN_COLS, Math.floor(maxW / CELL));
-  const rows = Math.max(MIN_ROWS, Math.floor(maxH / CELL));
-  return { cols, rows, cell: CELL, w: cols * CELL, h: rows * CELL };
+// Reddit's embedded webview reports window.innerWidth/innerHeight unreliably right after an orientation
+// flip (stale or transposed). visualViewport tracks the actual laid-out viewport far more faithfully,
+// so prefer it and fall back to inner*. Used for both grid sizing and the portrait/landscape check.
+const viewportSize = (): { w: number; h: number } => {
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const w = vv?.width || window.innerWidth;
+  const h = vv?.height || window.innerHeight;
+  return { w, h };
 };
+
+// A rounded-rect path (the swap button's pill). Kept local so the overlay never depends on the canvas
+// roundRect API being present.
+const roundRect = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void => {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+};
+
+// Draw a fixed joystick pad (outer ring + knob) on the overlay, in screen px. A faint hand-drawn ring
+// shows the pad; the filled knob follows the thumb (centred when idle). Brighter when a finger's on it.
+const drawPad = (ctx: CanvasRenderingContext2D, p: PadView, colour: string): void => {
+  ctx.save();
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
+  ctx.lineWidth = 3;
+  ctx.globalAlpha = p.active ? 0.4 : 0.22;
+  ctx.beginPath();
+  ctx.arc(p.cx, p.cy, p.r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = p.active ? 0.6 : 0.34;
+  ctx.beginPath();
+  ctx.arc(p.cx + p.kx, p.cy + p.ky, p.r * 0.42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+};
+
+// The board is fixed (GRID_COLS×GRID_ROWS) on every device — the viewport only affects the DISPLAY
+// scale (handled by fitToScreen + CSS), never the number of cells. Args are ignored (kept for the
+// call-site/test signature).
+const computeDims = (_availW: number, _availH: number): Dims => ({
+  cols: GRID_COLS,
+  rows: GRID_ROWS,
+  cell: CELL,
+  w: GRID_COLS * CELL,
+  h: GRID_ROWS * CELL,
+});
 
 /** Fallback seed if the daily fetch hasn't resolved yet (offline / first paint). */
 const FALLBACK_SEED = 0xd00d1e;
@@ -70,6 +128,19 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas context unavailable');
 
+  // A fixed, transparent, full-viewport overlay canvas for the on-screen twin-stick PADS. They sit in
+  // the dark strip below the board (outside the game canvas), so they get their own layer pinned to the
+  // screen. Pointer-events:none so it never eats touches — input.ts listens on window for those.
+  const padCanvas = document.createElement('canvas');
+  padCanvas.style.position = 'fixed';
+  padCanvas.style.inset = '0';
+  padCanvas.style.width = '100%';
+  padCanvas.style.height = '100%';
+  padCanvas.style.pointerEvents = 'none';
+  padCanvas.style.zIndex = '5'; // above the board, below the menu overlays/buttons
+  document.body.appendChild(padCanvas);
+  const padCtx = padCanvas.getContext('2d');
+
   const reduced =
     typeof matchMedia === 'function' &&
     matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -94,27 +165,55 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     replayValid = true;
   };
 
+  // Once a run is live we LOCK the grid dimensions: a resize (the big one being a phone ORIENTATION
+  // flip) no longer rebuilds/re-lays the room — the canvas keeps its start-of-run pixel size and CSS
+  // (#doodle max-width/height: 100vw/vh) just scales it to fit. This keeps the run deterministic so its
+  // ink still banks (no refitRoom → no replay invalidation), and lets a player rotate mid-run without
+  // penalty (it merely letterboxes until the next run, which picks up the new orientation).
+  let dimsLocked = false;
+  // Cap the canvas's ON-SCREEN size to the actual VISUAL viewport (visualViewport, not 100vw/100vh —
+  // those use the layout viewport, which in Reddit's mobile webview is taller than what's visible, so
+  // the board's top/bottom got clipped). Preserves the canvas aspect (only max-* set), so the WHOLE
+  // board always fits. Runs every frame-relevant resize, even while dims are locked (display-only).
+  const fitToScreen = (): void => {
+    const vp = viewportSize();
+    canvas.style.maxWidth = `${Math.floor(vp.w)}px`;
+    canvas.style.maxHeight = `${Math.floor(vp.h)}px`;
+    // keep the pad overlay's backing store matched to the viewport (CSS px; 1:1 keeps coords simple)
+    padCanvas.width = Math.floor(window.innerWidth);
+    padCanvas.height = Math.floor(window.innerHeight);
+  };
   const applySize = (): void => {
-    const next = computeDims(window.innerWidth, window.innerHeight);
+    fitToScreen(); // display fit is safe to update even mid-run (doesn't touch the grid)
+    if (dimsLocked) return; // run in progress — keep the locked arena, let CSS scale the canvas
+    const vp = viewportSize();
+    const next = computeDims(vp.w, vp.h);
     canvas.width = next.w;
     canvas.height = next.h;
-    // if the grid shape changed, re-fit the current room to the new dimensions
+    // grid shape changed (pre-run): re-fit the room to the new dimensions
     if (next.cols !== dims.cols || next.rows !== dims.rows) {
       game.state.cols = next.cols;
       game.state.rows = next.rows;
       refitRoom(game);
-      // a mid-run resize re-lays the room — the server can't reproduce it from seed+inputs alone, so
-      // this run's ink can't be safely re-simulated. Mark the replay invalid (the run still plays; it
-      // just won't bank ink). Rare on desktop; mobile orientation flips are the main trigger.
-      if (replayInputs.length > 0) replayValid = false;
     }
     dims = next;
   };
   applySize();
 
   const input: InputController = attachInput(canvas);
-  const onResize = (): void => applySize();
+  // Re-fit on every signal that the viewport may have changed shape. orientationchange in particular
+  // fires BEFORE the webview finishes re-laying out, so re-run a couple of times on a short delay to
+  // catch the settled size (this is what fixes the "doesn't notice I rotated to landscape" lag).
+  const onResize = (): void => {
+    applySize();
+    setTimeout(() => running && applySize(), 150);
+    setTimeout(() => running && applySize(), 400);
+  };
   window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  const vv = window.visualViewport;
+  vv?.addEventListener('resize', onResize);
+  vv?.addEventListener('scroll', onResize);
 
   // juice (presentation-only — never touches the sim)
   const sfx = new Sfx();
@@ -126,11 +225,93 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   let emblemData: string | null | undefined = opts.emblemData;
   // boil frame at which the player died — drives the Defeat animation timer (presentation-only)
   let deathBoilFrame: number | null = null;
+  // On death we let the full defeat animation play BEFORE surfacing the results overlay, so the score
+  // (captured the instant of death, while the run state is fresh) is stashed here and fired once the
+  // animation completes. Null = nothing pending. (Wins fire immediately; there's no defeat to watch.)
+  let pendingRunEnd: { score: RunScore; replay: string } | null = null;
 
   let raf = 0;
   let running = true;
+  let paused = false; // pause overlay up: hold the sim clock (like the title freeze) so time/replay don't advance
   let lastSim = performance.now();
   let acc = 0;
+
+  // Map a CANVAS-space rect to SCREEN px (the overlay + tap zones live in screen space; the canvas is
+  // centred & scaled by CSS). Returns null if the canvas isn't laid out yet.
+  const canvasRectToScreen = (c: CardRect): TapZone | null => {
+    const r = canvas.getBoundingClientRect();
+    if (r.width === 0) return null;
+    const sx = r.width / canvas.width;
+    const sy = r.height / canvas.height;
+    return { x: r.left + c.x * sx, y: r.top + c.y * sy, w: c.w * sx, h: c.h * sy };
+  };
+
+  // Build this frame's mobile tap zones (pick cards + swap button) and draw the swap button on the
+  // overlay. Pick-card zones are invisible hit targets laid over the canvas-drawn cards.
+  const mobileUI = (pctx: CanvasRenderingContext2D, s: Game['state']): TapZone[] => {
+    const zones: TapZone[] = [];
+    const pickN = (i: number): 1 | 2 | 3 => (i + 1) as 1 | 2 | 3;
+
+    // pick cards: Barracks/Item offers, the pen-drop step, and the Altar pact — each maps to pick 1/2/3
+    let cards: CardRect[] = [];
+    if (s.phase === Phase.Barracks) {
+      cards =
+        s.pendingPen !== null
+          ? barracksCardRects(canvas.width, canvas.height, s.player.pens.length)
+          : barracksCardRects(canvas.width, canvas.height, s.offers.length);
+    } else if (s.phase === Phase.Playing && s.roomKind === RoomKind.Altar && s.pactOffers.length > 0) {
+      cards = altarCardRects(canvas.width, s.pactOffers.length);
+    }
+    cards.forEach((c, i) => {
+      const z = canvasRectToScreen(c);
+      if (z && i < 3) zones.push({ ...z, pick: pickN(i) });
+    });
+
+    // Action buttons in the empty "controls" strip just BELOW the board (Game-Boy layout): the SWAP PEN
+    // button sits RIGHT of centre, with a RELOAD button immediately to its LEFT. Both only while
+    // actually playing (not in a menu/offer). Swap shows when holding >1 pen; reload when the active pen
+    // uses a magazine (PENCIL / ERASER). Tap zones latch swap / reload.
+    if (s.phase === Phase.Playing && s.player.hp > 0) {
+      const bw = 132;
+      const bh = 40;
+      const gap = 10;
+      // row Y: the gap just below the board, clamped so it never collides with the pad row on a short
+      // screen where the board reaches close to the pads.
+      const boardBottom = canvas.getBoundingClientRect().bottom;
+      const padTop = window.innerHeight - 150 - 72; // pad centre (PAD_BOTTOM) minus a pad radius
+      const by = Math.min(padTop - bh - 8, boardBottom + 12);
+
+      const showSwap = s.player.pens.length > 1;
+      const showReload = usesMagazine(s.player.gun);
+
+      // draw a rounded pill button + register its tap zone
+      const drawBtn = (bx: number, label: string, zone: Partial<TapZone>): void => {
+        pctx.save();
+        pctx.globalAlpha = 0.9;
+        pctx.fillStyle = '#f3efe1'; // paper
+        pctx.strokeStyle = '#1f2a52'; // ink
+        pctx.lineWidth = 2;
+        roundRect(pctx, bx, by, bw, bh, 8);
+        pctx.fill();
+        pctx.stroke();
+        pctx.fillStyle = '#1f2a52';
+        pctx.font = '18px "Patrick Hand", sans-serif';
+        pctx.textAlign = 'center';
+        pctx.textBaseline = 'middle';
+        pctx.fillText(label, bx + bw / 2, by + bh / 2 + 1);
+        pctx.restore();
+        zones.push({ x: bx, y: by, w: bw, h: bh, ...zone });
+      };
+
+      // SWAP sits right of screen centre; RELOAD sits to its left (one gap over).
+      const cx = window.innerWidth / 2;
+      const swapX = cx + gap / 2;
+      const reloadX = swapX - bw - gap;
+      if (showSwap) drawBtn(swapX, '⇄ swap pen', { swap: true });
+      if (showReload) drawBtn(reloadX, '⟳ reload', { reload: true });
+    }
+    return zones;
+  };
 
   const frame = (now: number): void => {
     if (!running) return;
@@ -139,7 +320,8 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     // Freeze the whole sim until the player engages: while the title is up, the world must NOT tick
     // (otherwise enemies wander/fire and bullets fly before the run has begun). Don't accumulate time
     // either, so engaging starts a clean run with no burst of catch-up steps.
-    if (input.started()) {
+    if (input.started() && !paused) {
+      if (!dimsLocked) dimsLocked = true; // first live frame — freeze the arena (see applySize)
       acc += now - lastSim;
       while (acc >= SIM_DT && steps < MAX_STEPS) {
         const sampled = input.sample();
@@ -165,11 +347,16 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     }
     tickShake(shake);
 
-    // fire the end-of-run callback exactly once when the run reaches Dead/Won
+    // capture the end-of-run exactly once when the run reaches Dead/Won
     const phase = game.state.phase;
     if (!runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
       runEnded = true;
       sfx.buzz(false);
+      // silence the looping music the instant of death — cut it here so it's immediate even on a frame
+      // where applyJuice is skipped (steps === 0). trackForState also returns null while dead, so it
+      // stays quiet through the defeat animation and re-applies the room's track on restart. A win keeps
+      // its track playing. (setTrack(null), not stop(), so `current` clears and the restart re-swaps.)
+      if (phase === Phase.Dead) music.setTrack(null);
       // hand the server a replay it can re-simulate to bank ink; empty string if invalidated (resize)
       const replay = replayValid
         ? encodeReplay(
@@ -185,14 +372,30 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
             replayInputs
           )
         : '';
-      // start the Defeat animation timer at the death spot (deaths only; a win isn't a defeat)
-      if (phase === Phase.Dead) deathBoilFrame = boil.frame;
-      opts.onRunEnd?.(computeScore(game.state, phase === Phase.Won), replay);
+      const score = computeScore(game.state, phase === Phase.Won);
+      if (phase === Phase.Dead) {
+        // start the Defeat animation and DEFER the results overlay until it has fully played, so the
+        // player sees the whole death animation before the end screen appears.
+        deathBoilFrame = boil.frame;
+        pendingRunEnd = { score, replay };
+      } else {
+        opts.onRunEnd?.(score, replay); // a win has no defeat animation — surface results at once
+      }
     } else if (runEnded && phase === Phase.Playing) {
       runEnded = false; // a restart began a fresh run
       deathBoilFrame = null;
+      pendingRunEnd = null;
+      // unlock the grid so the next run re-reads the current orientation, then re-fit to it
+      dimsLocked = false;
+      applySize();
       resetReplay();
       opts.onRunStart?.();
+    }
+
+    // once the defeat animation has fully played, surface the deferred results overlay (deaths only)
+    if (pendingRunEnd && deathBoilFrame !== null && boil.frame - deathBoilFrame >= DEFEAT_FRAMES) {
+      opts.onRunEnd?.(pendingRunEnd.score, pendingRunEnd.replay);
+      pendingRunEnd = null;
     }
 
     tickBoil(boil);
@@ -211,54 +414,18 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     });
     ctx.restore();
 
-    // on-screen virtual joystick hint (mobile only — null on desktop)
-    const stick = input.touchStick();
-    if (stick) {
-      ctx.save();
-      ctx.globalAlpha = 0.3;
-      ctx.strokeStyle = '#1f2a52';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(stick.ox, stick.oy, 38, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#1f2a52';
-      ctx.beginPath();
-      ctx.arc(stick.ox + stick.dx, stick.oy + stick.dy, 18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    // the twin-stick pads + mobile UI on the fixed overlay layer (screen px). Drawn each frame so the
+    // knob tracks the thumb; tap zones are handed to input so a tap latches the matching action.
+    if (padCtx) {
+      padCtx.clearRect(0, 0, padCanvas.width, padCanvas.height);
+      const pads = input.pads();
+      if (pads) {
+        drawPad(padCtx, pads.move, '#1f2a52');
+        drawPad(padCtx, pads.aim, '#d2503e');
+      }
+      input.setTapZones(input.touchActive() ? mobileUI(padCtx, game.state) : []);
     }
 
-    // right-side FIRE button (mobile only). The turret follows the hull (you aim by steering), so the
-    // right half is a dedicated fire button — drawn fixed in the lower-right, pressed-in while held.
-    // Tapping anywhere in the right half fires, so the button is the visible affordance for that zone.
-    // Never shown on desktop (gated on touchActive()).
-    if (input.touchActive()) {
-      const held = input.firing();
-      const bx = canvas.width * 0.82;
-      const by = canvas.height * 0.74;
-      const rad = 40;
-      ctx.save();
-      ctx.globalAlpha = held ? 0.55 : 0.28;
-      ctx.fillStyle = '#d2503e'; // margin red — the "fire" colour
-      ctx.beginPath();
-      ctx.arc(bx, by, rad, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = held ? 0.9 : 0.5;
-      ctx.strokeStyle = '#d2503e';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(bx, by, rad, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#f3efe1'; // paper, for the label
-      ctx.font = '16px "Gloria Hallelujah"';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('FIRE', bx, by + 1);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.restore();
-    }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -267,6 +434,14 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     setMuted: (m: boolean) => {
       sfx.setMuted(m);
       music.setMuted(m);
+    },
+    setPaused: (p: boolean) => {
+      paused = p;
+      lastSim = performance.now(); // avoid a catch-up burst on resume
+      acc = 0;
+      // quiet the audio while paused; the sfx buzz would otherwise drone on. Music resumes on unpause.
+      sfx.buzz(false);
+      music.setMuted(p || sfx.muted);
     },
     setLoadout: (l: Loadout | undefined, emblem?: string | null) => {
       loadout = l;
@@ -278,10 +453,14 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
       music.stop(); // stop the looping track
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      vv?.removeEventListener('resize', onResize);
+      vv?.removeEventListener('scroll', onResize);
+      padCanvas.remove(); // tear down the pad overlay layer
       input.detach();
     },
   };
 };
 
 // Exposed for unit tests of the letterbox math (pure, no DOM).
-export const __test = { computeDims, CELL, MIN_COLS, MIN_ROWS };
+export const __test = { computeDims, CELL, GRID_COLS, GRID_ROWS };

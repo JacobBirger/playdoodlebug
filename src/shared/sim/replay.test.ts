@@ -29,6 +29,8 @@ const scriptedInputs = (frames: number): Input[] => {
       aimX: Math.round(r.range(0, COLS * CELL)),
       aimY: Math.round(r.range(0, ROWS * CELL)),
       aimLock: i % 17 === 0, // exercise the mobile turret-lock bit through the round-trip
+      aimStick: i % 11 === 0, // exercise the right-stick aim flag + angle field too
+      aimAngleMilli: i % 11 === 0 ? Math.round(r.range(-3141, 3141)) : 0,
     });
   }
   return out;
@@ -91,6 +93,8 @@ describe('replay encode/decode', () => {
       aimX: 100,
       aimY: 100,
       aimLock: false,
+      aimStick: false,
+      aimAngleMilli: 0,
     }));
     const enc = encodeReplay(header(still.length), still);
     expect(enc.split(',').length).toBe(1); // one RLE run for 600 identical frames
@@ -100,6 +104,17 @@ describe('replay encode/decode', () => {
   it('rejects malformed / over-long replays', () => {
     expect(() => decodeReplay('garbage')).toThrow();
     expect(() => decodeReplay(`v1;1;0;18;13;44;999999999\n`)).toThrow();
+  });
+
+  it('decodes a legacy v1 replay (no aim-angle field) — aimStick off, angle 0', () => {
+    // a v1 body run has only 4 fields per token (no trailing :<aimMilli>); it must still parse
+    const v1 = `v1;${SEED};0;${COLS};${ROWS};${CELL};2\n2:16:100:120`;
+    const dec = decodeReplay(v1);
+    expect(dec.inputs.length).toBe(2);
+    expect(dec.inputs[0]!.fire).toBe(true); // btn 16 = fire
+    expect(dec.inputs[0]!.aimStick).toBe(false);
+    expect(dec.inputs[0]!.aimAngleMilli).toBe(0);
+    expect(dec.inputs[0]!.aimX).toBe(100);
   });
 
   it('ANTI-CHEAT: ink comes from the REPLAYED kills, not any claimed amount; a tampered seed re-sims to a different (honest) result', () => {

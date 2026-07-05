@@ -6,7 +6,7 @@ import { PALETTE } from '../../shared/palette';
 import type { GameState } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wcircle, wline, wrect } from './doodle';
-import { Phase, PenId, RoomKind } from '../../shared/sim/types';
+import { Phase, PenId, RoomKind, FoeKind } from '../../shared/sim/types';
 import { exitLeadsToCover, hasFullPencil } from '../../shared/sim/state';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
@@ -167,18 +167,37 @@ export const renderScene = (
   // bullets
   for (const bl of s.bullets) {
     if (bl.foe) {
-      // foe shots: a fixed PALETTE.foe literal (never tinted — incoming fire must always read). Under
-      // reduced motion, draw them a touch bigger with a paper-coloured core so dense walls (The
-      // Student's bullet-hell) stay legible without changing how many there are.
-      ctx.fillStyle = PALETTE.foe;
-      ctx.beginPath();
-      ctx.arc(bl.x, bl.y, flags.reduced ? 4.5 : 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      if (flags.reduced) {
-        ctx.fillStyle = PALETTE.paper;
+      if (bl.glue) {
+        // GLUE shot: an amber blob (harmless but sticky) — deliberately NOT the lethal green so the
+        // player reads it as a different threat. A translucent halo sells the wet-glue look.
+        ctx.fillStyle = 'rgba(210,170,70,0.5)';
         ctx.beginPath();
-        ctx.arc(bl.x, bl.y, 1.6, 0, Math.PI * 2);
+        ctx.arc(bl.x, bl.y, 6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = PALETTE.board;
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, flags.reduced ? 4.5 : 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // foe shots: the standard threat green, EXCEPT the tank shots which match their tank — Red Tank
+        // fires red, Black Tank fires black — so you can read where a heavier shot came from. Under
+        // reduced motion, draw them a touch bigger with a paper-coloured core so dense walls (The
+        // Student's bullet-hell) stay legible without changing how many there are.
+        ctx.fillStyle =
+          bl.src === FoeKind.RedTank
+            ? PALETTE.crimson
+            : bl.src === FoeKind.BlackTank
+              ? PALETTE.coal
+              : PALETTE.foe;
+        ctx.beginPath();
+        ctx.arc(bl.x, bl.y, flags.reduced ? 4.5 : 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (flags.reduced) {
+          ctx.fillStyle = PALETTE.paper;
+          ctx.beginPath();
+          ctx.arc(bl.x, bl.y, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     } else {
       // a box-bounced PENCIL shot is drawn lighter — the tell that it's spent its ricochet and the
@@ -248,6 +267,61 @@ export const renderScene = (
     ctx.strokeStyle = PALETTE.paper;
     ctx.lineWidth = 1.5;
     wrect(ctx, b, cx - hw, cy - hh, hw * 2, hh * 2, 1);
+  }
+
+  // ENDGAME — dropped pencil pieces (from a slain Monument). A snapped-pencil half, drawn LARGE with a
+  // bright WHITE outline + glow so it's unmistakable to walk over. Bobs + spins slightly at the drop.
+  for (const d of s.pencilDrops) {
+    const bob = Math.sin(b.frame * 0.1 + d.x) * 3;
+    const cx = d.x;
+    const cy = d.y + bob;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.5 + Math.sin(b.frame * 0.05 + d.y) * 0.12); // a slight diagonal wobble
+    const L = 34; // half-length — big and readable (well above the ~9px HUD pencil)
+    // white glow/outline underlay: a fat white stroke behind the pencil so it pops on any page
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(-L, 0);
+    ctx.lineTo(L - 8, 0);
+    ctx.stroke();
+    // graphite body
+    ctx.strokeStyle = PALETTE.graphite;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(-L, 0);
+    ctx.lineTo(L - 10, 0);
+    ctx.stroke();
+    // sharpened wood tip (paper) + ink core point, so it reads as a snapped/sharpened half
+    ctx.fillStyle = PALETTE.paper;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(L - 12, -6);
+    ctx.lineTo(L, 0);
+    ctx.lineTo(L - 12, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.ink;
+    ctx.beginPath();
+    ctx.moveTo(L - 4, -2);
+    ctx.lineTo(L, 0);
+    ctx.lineTo(L - 4, 2);
+    ctx.closePath();
+    ctx.fill();
+    // the snapped end (left) — a jagged white cap so it reads as "half a pencil"
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-L, -5);
+    ctx.lineTo(-L + 4, 0);
+    ctx.lineTo(-L, 5);
+    ctx.stroke();
+    ctx.restore();
+    ctx.lineCap = 'butt';
   }
 
   // player (blink during i-frames)

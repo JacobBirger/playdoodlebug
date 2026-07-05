@@ -7,6 +7,7 @@
  * cell (enemies are entities, not grid cells). Kept in /shared so the editor (client), the validator
  * (both), and the injector (sim) all agree.
  */
+import { FLOOR_DIFFICULTY, foeValue } from './sim/constants';
 import { Cell, FoeKind, type CellId, type FoeKindId } from './sim/types';
 
 /** Canonical authoring size — every submitted room is exactly this, for portability across screens. */
@@ -16,7 +17,8 @@ export const ROOM_ROWS = 11;
 /**
  * What a single authored tile can be. Terrain values match Cell ids; the Enemy* values are
  * author-only markers (≥90) that become enemy spawn points (not walls) when the room is stamped in.
- * Authors can place the simpler enemy archetypes; bosses / pushpins / erasers stay system-only.
+ * EVERY spawnable FoeKind is author-placeable (gated per area to match the sim's KINDS_BY_FLOOR);
+ * only the BOSSES stay system-only. Ids are append-only (serialized into Redis room strings).
  */
 export const Tile = {
   Empty: Cell.Empty,
@@ -34,12 +36,18 @@ export const Tile = {
   // ── early-page creatures (floors 0–1), mirror foes.ts KINDS_BY_FLOOR ──
   EnemyCrumple: 95, // paper wad that rolls & ricochets; contact-only
   EnemyInkling: 96, // timid ink-blot: flees, fires only when cornered
-  EnemyPaperClip: 97, // harmless skitterer (contact-only)
+  EnemyPaperClip: 97, // skitterer — no shot, but jabs on contact
   EnemyDoodleSprout: 98, // stationary blob that buds capped scribbles
   // ── late-page creatures (floors 2–3) ──
   EnemyStapleGun: 99, // stationary 3-shot burst turret
   EnemySmudgeWraith: 100, // stalker, invulnerable while on a smudge cell
   EnemyGlobMother: 101, // 2-HP ink glob that splits into children on death
+  EnemyGlueGunner: 102, // Box Fort glue tank: harmless glue shots that slow the floor + gum the player
+  // ── formerly system-only, now author-placeable (floors 2–3, mirror KINDS_BY_FLOOR) ──
+  EnemyPushpin: 103, // invulnerable except the instant it pops out to fire
+  EnemyEraser: 104, // support drone that rubs out the player's shots & cover
+  EnemyDoodlebug: 105, // the namesake V-1: buzzes, then goes silent and dive-bombs
+  EnemyBlackTank: 106, // Last Page bruiser (2 HP, tactical AI) — CAPPED AT ONE per room (see validateRoom)
 } as const;
 export type TileId = (typeof Tile)[keyof typeof Tile];
 
@@ -61,9 +69,10 @@ export const TERRAIN_TILES: readonly TileId[] = [
 /**
  * The four areas (= dungeon floors) a room can be authored for. A room is built for one area, and the
  * area decides which enemies the author may place (mirrors the sim's per-floor roster in foes.ts).
- * Authorable enemies only — bosses/pushpins/erasers/doodlebugs/tanks beyond the red are system-only.
- * The early-page creatures (Crumple/Inkling/PaperClip/DoodleSprout) live on floors 0–1; the late ones
- * (StapleGun/SmudgeWraith/GlobMother) on floors 2–3 — exactly the sim's KINDS_BY_FLOOR split.
+ * EVERY spawnable FoeKind is placeable — only BOSSES are system-only. The early-page creatures
+ * (Crumple/Inkling/PaperClip/DoodleSprout) live on floors 0–1; the late roster (StapleGun/SmudgeWraith/
+ * GlobMother + the pushpin/eraser/doodlebug/black tank) on floors 2–3 — exactly the sim's KINDS_BY_FLOOR
+ * split (the black tank is Last-Page-only and capped at one, see SINGLETON_ENEMY_TILES).
  */
 export const AREAS = [
   {
@@ -100,9 +109,12 @@ export const AREAS = [
       Tile.EnemySpiral,
       Tile.EnemySpitwad,
       Tile.EnemyPlane,
+      Tile.EnemyPushpin,
+      Tile.EnemyDoodlebug,
       Tile.EnemyRedTank,
       Tile.EnemyStapleGun,
       Tile.EnemySmudgeWraith,
+      Tile.EnemyGlueGunner, // Box Fort only — mirrors foes.ts KINDS_BY_FLOOR
     ] as TileId[],
   },
   {
@@ -113,19 +125,55 @@ export const AREAS = [
       Tile.EnemySpiral,
       Tile.EnemySpitwad,
       Tile.EnemyPlane,
+      Tile.EnemyPushpin,
+      Tile.EnemyEraser,
+      Tile.EnemyDoodlebug,
       Tile.EnemyRedTank,
       Tile.EnemyStapleGun,
       Tile.EnemySmudgeWraith,
       Tile.EnemyGlobMother,
+      Tile.EnemyBlackTank, // Last Page bruiser — capped at ONE per room (validateRoom)
     ] as TileId[],
   },
 ] as const;
+
+/** Enemy tiles that may appear at most ONCE in a room (rare/heavy foes). The Black Tank is the sim's
+ *  own "capped at one alive per room" bruiser (BLACK_TANK), so an author can't stack them either. */
+export const SINGLETON_ENEMY_TILES: readonly TileId[] = [Tile.EnemyBlackTank];
 
 export const DEFAULT_AREA_FLOOR = 1; // Detention — a sensible default & legacy-room fallback
 
 /** Enemy tiles allowed for a given area floor (empty for an out-of-range floor). */
 export const enemiesForFloor = (floor: number): TileId[] =>
   AREAS.find((a) => a.floor === floor)?.enemies.slice() ?? [];
+
+/**
+ * The DIFFICULTY BUDGET an authored room may spend in a given area — the same ceiling the sim's own
+ * generator spends filling a room on that floor (FLOOR_DIFFICULTY's max). Authors can make a room as
+ * hard as the area allows, no harder: an area's enemies cost their FOE_VALUE, and the room's total
+ * may not exceed this. Out-of-range floors fall back to the default area's band.
+ */
+export const areaDifficultyBudget = (floor: number): number =>
+  (FLOOR_DIFFICULTY[floor] ?? FLOOR_DIFFICULTY[DEFAULT_AREA_FLOOR]!)[1];
+
+/**
+ * The MINIMUM difficulty an authored room must reach in a given area — the bottom of the same band
+ * (FLOOR_DIFFICULTY's min). A room can't be a pushover for its page: it must be at least as hard as
+ * the easiest room the sim itself rolls there. Out-of-range floors fall back to the default area.
+ */
+export const areaDifficultyFloor = (floor: number): number =>
+  (FLOOR_DIFFICULTY[floor] ?? FLOOR_DIFFICULTY[DEFAULT_AREA_FLOOR]!)[0];
+
+/** Sum the FOE_VALUE of every enemy placed in a room — its total difficulty (see areaDifficultyBudget). */
+export const roomDifficulty = (room: AuthoredRoom): number => {
+  let total = 0;
+  for (const row of room.tiles) {
+    for (const t of row) {
+      if (isEnemyTile(t)) total += foeValue(enemyTileToFoeKind(t));
+    }
+  }
+  return total;
+};
 
 /** The full paint palette for an area: shared terrain + that area's allowed enemies. */
 export const paintableTilesForFloor = (floor: number): TileId[] => [
@@ -148,6 +196,11 @@ export const PAINTABLE_TILES: readonly TileId[] = [
   Tile.EnemyStapleGun,
   Tile.EnemySmudgeWraith,
   Tile.EnemyGlobMother,
+  Tile.EnemyGlueGunner,
+  Tile.EnemyPushpin,
+  Tile.EnemyEraser,
+  Tile.EnemyDoodlebug,
+  Tile.EnemyBlackTank,
 ];
 
 export type AuthoredRoom = {
@@ -190,6 +243,11 @@ const TILE_TO_CHAR: Record<number, string> = {
   [Tile.EnemyStapleGun]: 'n',
   [Tile.EnemySmudgeWraith]: 'h',
   [Tile.EnemyGlobMother]: 'm',
+  [Tile.EnemyGlueGunner]: 'k',
+  [Tile.EnemyPushpin]: 'z',
+  [Tile.EnemyEraser]: 'v',
+  [Tile.EnemyDoodlebug]: 'b',
+  [Tile.EnemyBlackTank]: 'q',
 };
 const CHAR_TO_TILE: Record<string, TileId> = Object.fromEntries(
   Object.entries(TILE_TO_CHAR).map(([k, v]) => [v, Number(k) as TileId])
@@ -245,10 +303,13 @@ export type RoomValidation = { ok: true } | { ok: false; reason: string };
  */
 export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   let enemies = 0;
+  let difficulty = 0;
   let open = 0;
   let solid = 0;
   let tears = 0;
+  let blackTanks = 0;
   const allowed = new Set(enemiesForFloor(room.floor));
+  const singletons = new Set(SINGLETON_ENEMY_TILES);
   const areaName = AREAS.find((a) => a.floor === room.floor)?.name ?? 'this area';
   for (const row of room.tiles) {
     for (const t of row) {
@@ -258,18 +319,34 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
           return { ok: false, reason: `that enemy doesn't belong in ${areaName}` };
         }
         enemies++;
+        if (singletons.has(t)) blackTanks++; // rare/heavy foes capped at one per room
+        difficulty += foeValue(enemyTileToFoeKind(t)); // budget, not headcount (see below)
       } else if (t === Tile.Tear) tears++;
       else if (t === Tile.Empty || t === Tile.Smudge) open++;
       else if (t === Tile.Tape || t === Tile.Cardboard) solid++;
     }
   }
   if (enemies < 1) return { ok: false, reason: 'place at least one enemy' };
-  if (enemies > 12) return { ok: false, reason: 'too many enemies (max 12)' };
+  // The Black Tank mirrors the sim's "one alive per room" rule — an author can place at most one.
+  if (blackTanks > 1) return { ok: false, reason: 'only one black tank per room' };
   if (tears < 1) return { ok: false, reason: 'place a tear — the room needs an exit' };
   if (tears > 1) return { ok: false, reason: 'place exactly one tear' };
   const total = ROOM_COLS * ROOM_ROWS;
   if (open < total * 0.35) return { ok: false, reason: 'leave more open floor to move' };
   if (solid > total * 0.5) return { ok: false, reason: 'too many walls' };
+
+  // Gate by DIFFICULTY VALUE, not count: a room must land inside the area's own difficulty band
+  // (areaDifficultyFloor..areaDifficultyBudget = the sim generator's [min,max] for this floor). So
+  // it can be neither a pushover nor a wall of threat — the threat, not the headcount, is what's gated.
+  // (Runs after the structural checks so "no exit"/"too many walls" surface first.)
+  const budget = areaDifficultyBudget(room.floor);
+  const floorMin = areaDifficultyFloor(room.floor);
+  if (difficulty < floorMin) {
+    return { ok: false, reason: `too easy for ${areaName} (${difficulty}/${floorMin} min)` };
+  }
+  if (difficulty > budget) {
+    return { ok: false, reason: `too difficult for ${areaName} (${difficulty}/${budget})` };
+  }
 
   // Anti-softlock: from the player's spawn (room centre) you must be able to REACH every enemy AND
   // the tear (the exit). Tape-steel and staples are hard blockers; cardboard is breakable (you can
@@ -356,6 +433,16 @@ export const enemyTileToFoeKind = (t: TileId): FoeKindId => {
       return FoeKind.SmudgeWraith;
     case Tile.EnemyGlobMother:
       return FoeKind.GlobMother;
+    case Tile.EnemyGlueGunner:
+      return FoeKind.GlueGunner;
+    case Tile.EnemyPushpin:
+      return FoeKind.Pushpin;
+    case Tile.EnemyEraser:
+      return FoeKind.Eraser;
+    case Tile.EnemyDoodlebug:
+      return FoeKind.Doodlebug;
+    case Tile.EnemyBlackTank:
+      return FoeKind.BlackTank;
     default:
       return FoeKind.Scribble;
   }

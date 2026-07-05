@@ -4,10 +4,11 @@
  * (the determinism contract forbids it). Cosmetic-only — zero gameplay effect.
  *
  * THE LOCKED RENDER ORDER (design §D.2 — must not change):
- *   base coat (fill) → emblem decal → FUNCTIONAL STAT MODS (reserved, shimmer, always on top)
- *   → hull outline (ink colour) → hat
- * Cosmetics fill the body; the functional stat-doodles sit ABOVE them so a player can never mistake
- * "I bought this" for "this makes me faster". drawTank composes these in that exact order.
+ *   body fill (the equipped INK colour) → emblem decal → FUNCTIONAL STAT MODS (reserved, shimmer,
+ *   always on top) → hull outline (ink colour) → hat
+ * The body is filled with the equipped Ink (there is no separate coat). The functional stat-doodles
+ * sit ABOVE that so a player can never mistake "I bought this" for "this makes me faster". drawTank
+ * composes these in that exact order.
  *
  * Hats are idle-animated via the boil clock (reduced-motion already freezes the boil seed upstream).
  */
@@ -43,6 +44,12 @@ export const inkColor = (loadout: Loadout | undefined): string => {
       return PALETTE.scorch;
     case 'ink_coal':
       return PALETTE.coal;
+    case 'ink_pencil':
+      return PALETTE.graphite;
+    case 'ink_sky':
+      return PALETTE.gridStrong;
+    case 'ink_kraft':
+      return PALETTE.boardLine;
     case 'ink_navy':
     default:
       return PALETTE.ink;
@@ -64,8 +71,14 @@ export const inkShotColor = (loadout: Loadout | undefined): string => {
         return PALETTE.scorch;
       case 'ink_coal':
         return PALETTE.coal;
+      case 'ink_sky':
+        return PALETTE.gridStrong; // a clearly-blue tracer (not enemy-green)
+      case 'ink_kraft':
+        return PALETTE.boardLine; // brown tracer
       // 'ink_forest' deliberately falls through: its hull is army-green, but tinting the player's
       // TRACER green would collide with enemy fire (PALETTE.foe) — so its shots stay the safe default.
+      // 'ink_pencil' also falls through: graphite IS the default tracer already.
+      case 'ink_pencil':
       case 'ink_navy':
       default:
         return PALETTE.graphite; // the original pencil tracer colour
@@ -76,89 +89,32 @@ export const inkShotColor = (loadout: Loadout | undefined): string => {
   return c === (PALETTE.foe as string) ? PALETTE.graphite : c;
 };
 
-// ───────────────────────────── Coat (body fill) ─────────────────────────────
+// ───────────────────────────── Body fill (the equipped Ink colour) ─────────────────────────────
 
-/**
- * Fill the hull rect (-13,-10,26,20 in hull-local space) according to the equipped Coat. Called with
- * the context already translated+rotated into hull space. Drawn BEFORE the emblem + stat-mods.
- */
 const HX = -13;
 const HY = -10;
 const HW = 26;
 const HH = 20;
 
-export const drawCoat = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Loadout | undefined): void => {
-  const id = slotId(loadout, CosmeticSlot.Coat);
-
-  // every coat starts from bare paper, then layers a pattern clipped to the hull rect
+/**
+ * Fill the hull rect (-13,-10,26,20 in hull-local space) with the equipped INK colour — the tank is
+ * "inked in" to match its line. Paper goes down first, then a translucent wash of the ink colour so the
+ * solid ink OUTLINE (drawn later) still reads on top. Default navy ink reads as the classic look.
+ * Called with the context already translated+rotated into hull space; drawn BEFORE the stat-mods.
+ */
+export const drawBodyFill = (
+  ctx: CanvasRenderingContext2D,
+  _b: Boil,
+  loadout: Loadout | undefined
+): void => {
+  ctx.save();
+  // bare paper underlay keeps the wash from going muddy and matches the page aesthetic
   ctx.fillStyle = PALETTE.paper;
   ctx.fillRect(HX, HY, HW, HH);
-  if (id === 'coat_blank') return; // default: bare notebook paper
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(HX, HY, HW, HH);
-  ctx.clip();
-
-  switch (id) {
-    case 'coat_hatch': {
-      ctx.strokeStyle = PALETTE.graphite;
-      ctx.globalAlpha = 0.5;
-      ctx.lineWidth = 1;
-      for (let d = -HH; d < HW; d += 4) {
-        wline(ctx, b, HX + d, HY, HX + d + HH, HY + HH, 0.6);
-        wline(ctx, b, HX + d + HH, HY, HX + d, HY + HH, 0.6);
-      }
-      break;
-    }
-    case 'coat_homework': {
-      // faint blue rule lines + scratched-in division sums
-      ctx.strokeStyle = PALETTE.grid;
-      ctx.lineWidth = 1;
-      for (let yy = HY + 4; yy < HY + HH; yy += 5) wline(ctx, b, HX, yy, HX + HW, yy, 0.5);
-      ctx.strokeStyle = PALETTE.graphite;
-      ctx.globalAlpha = 0.7;
-      wline(ctx, b, HX + 3, HY + 6, HX + 9, HY + 6, 0.6); // a "minus"
-      wline(ctx, b, HX + 14, HY + 4, HX + 14, HY + 12, 0.6); // a long-division bracket
-      wline(ctx, b, HX + 14, HY + 4, HX + 22, HY + 4, 0.6);
-      break;
-    }
-    case 'coat_graphcamo': {
-      // bolder graph squares so it blends into the page (camo on graph paper)
-      ctx.strokeStyle = PALETTE.gridStrong;
-      ctx.globalAlpha = 0.8;
-      ctx.lineWidth = 1;
-      for (let xx = HX; xx <= HX + HW; xx += 5) wline(ctx, b, xx, HY, xx, HY + HH, 0.4);
-      for (let yy = HY; yy <= HY + HH; yy += 5) wline(ctx, b, HX, yy, HX + HW, yy, 0.4);
-      break;
-    }
-    case 'coat_plaid': {
-      // warm criss-cross bands (flannel)
-      ctx.strokeStyle = PALETTE.crimson;
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 2.4;
-      for (let xx = HX + 2; xx < HX + HW; xx += 7) wline(ctx, b, xx, HY, xx, HY + HH, 0.5);
-      for (let yy = HY + 2; yy < HY + HH; yy += 7) wline(ctx, b, HX, yy, HX + HW, yy, 0.5);
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.globalAlpha = 0.3;
-      ctx.lineWidth = 1;
-      for (let xx = HX + 5; xx < HX + HW; xx += 7) wline(ctx, b, xx, HY, xx, HY + HH, 0.4);
-      break;
-    }
-    case 'coat_coffee': {
-      // a brown ring stain across the hull (battle-worn)
-      ctx.strokeStyle = PALETTE.boardLine;
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 2.2;
-      wcircle(ctx, b, 2, 1, 8, 1.4);
-      ctx.globalAlpha = 0.3;
-      ctx.fillStyle = PALETTE.board;
-      ctx.beginPath();
-      ctx.arc(2, 1, 8, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-  }
+  // wash of the ink colour (translucent so the solid outline + crumple/stat doodles stay legible)
+  ctx.globalAlpha = 0.42;
+  ctx.fillStyle = inkColor(loadout);
+  ctx.fillRect(HX, HY, HW, HH);
   ctx.globalAlpha = 1;
   ctx.restore();
 };
@@ -270,6 +226,46 @@ export const drawEmblem = (
       wline(ctx, b, -1, 5, 6, -5, 0.8);
       break;
     }
+    case 'emblem_cross': {
+      // a big red teacher's X — marked wrong
+      ctx.strokeStyle = PALETTE.margin;
+      ctx.lineWidth = 2.4;
+      wline(ctx, b, -5, -5, 5, 5, 0.8);
+      wline(ctx, b, 5, -5, -5, 5, 0.8);
+      break;
+    }
+    case 'emblem_smiley': {
+      // a doodled grin
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.fillStyle = PALETTE.ink;
+      ctx.lineWidth = 1.4;
+      wcircle(ctx, b, 0, 0, 6, 0.5); // face
+      ctx.beginPath();
+      ctx.arc(-2.2, -1.5, 0.9, 0, Math.PI * 2);
+      ctx.arc(2.2, -1.5, 0.9, 0, Math.PI * 2);
+      ctx.fill(); // eyes
+      ctx.beginPath(); // a smile arc
+      ctx.arc(0, 0.5, 3, 0.2 * Math.PI, 0.8 * Math.PI);
+      ctx.stroke();
+      break;
+    }
+    case 'emblem_bolt': {
+      // a scribbled jagged lightning bolt
+      ctx.fillStyle = PALETTE.scorch;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(1, -6);
+      ctx.lineTo(-3, 1);
+      ctx.lineTo(0, 1);
+      ctx.lineTo(-1, 6);
+      ctx.lineTo(4, -2);
+      ctx.lineTo(1, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
   }
   ctx.globalAlpha = 1;
   ctx.restore();
@@ -368,6 +364,61 @@ export const drawMuzzle = (ctx: CanvasRenderingContext2D, b: Boil, loadout: Load
       ctx.restore();
       break;
     }
+    case 'hat_cork': {
+      // CORK STOPPER — a tan cork plug jammed in the muzzle, bobbing slightly
+      const bob = still ? 0 : Math.sin(b.frame * 0.18) * 0.6;
+      ctx.fillStyle = PALETTE.board;
+      ctx.strokeStyle = PALETTE.boardLine;
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-1, -3 + bob, 7, 6);
+      wrect(ctx, b, -1, -3 + bob, 7, 6, 0.6);
+      wline(ctx, b, 1.5, -3 + bob, 1.5, 3 + bob, 0.5); // a seam line down the cork
+      break;
+    }
+    case 'hat_pinwheel': {
+      // PAPER PINWHEEL — four little vanes on a pin, spinning as you move
+      const spin = still ? 0.4 : b.frame * 0.32;
+      wline(ctx, b, 0, 0, 4, 0, 0.6); // the pin stem
+      ctx.save();
+      ctx.translate(5, 0);
+      ctx.rotate(spin);
+      const vanes = [PALETTE.margin, PALETTE.scorch, PALETTE.grid, PALETTE.foe];
+      for (let i = 0; i < 4; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 2);
+        ctx.fillStyle = vanes[i]!;
+        ctx.beginPath(); // a little curved triangular vane
+        ctx.moveTo(0, 0);
+        ctx.lineTo(5, -1.5);
+        ctx.lineTo(4, 1.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = PALETTE.ink;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'hat_star': {
+      // SPARKLER — a lit tip fizzing little stars off the muzzle end
+      ctx.strokeStyle = PALETTE.graphite;
+      ctx.lineWidth = 1.4;
+      wline(ctx, b, 0, 0, 5, 0, 0.6); // the wire
+      const sparks = 6;
+      for (let i = 0; i < sparks; i++) {
+        const ph = still ? i : b.frame * 0.4 + i;
+        const a = (i / sparks) * Math.PI * 2 + ph * 0.5;
+        const d = 3 + (still ? 2 : (Math.sin(ph) + 1) * 3);
+        ctx.fillStyle = i % 2 === 0 ? PALETTE.scorch : PALETTE.margin;
+        ctx.beginPath();
+        ctx.arc(6 + Math.cos(a) * d, Math.sin(a) * d, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
   }
   ctx.restore();
 };
@@ -453,6 +504,77 @@ export const drawDefeat = (
         ctx.arc(Math.cos(a) * d, Math.sin(a) * d, 3 * (1 - p) + 1, 0, Math.PI * 2);
         ctx.fill();
       }
+      break;
+    }
+    case 'defeat_fold': {
+      // PAPER AIRPLANE — the hull folds into a dart and glides up-and-away off the page
+      ctx.save();
+      ctx.translate(p * 40, -p * 26); // glide to the upper-right
+      ctx.rotate(-0.35 + (b.reduced ? 0 : Math.sin(b.frame * 0.2) * 0.05));
+      ctx.globalAlpha = 1 - p * 0.85;
+      ctx.fillStyle = PALETTE.paper;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      // a folded dart silhouette (nose to the right)
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-12, -8);
+      ctx.lineTo(-6, 0);
+      ctx.lineTo(-12, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      wline(ctx, b, 14, 0, -6, 0, 1); // the centre crease
+      ctx.restore();
+      break;
+    }
+    case 'defeat_shred': {
+      // SHREDDED — the hull tears into vertical strips that fall and scatter
+      const strips = 7;
+      for (let i = 0; i < strips; i++) {
+        const sx = -13 + i * (26 / strips);
+        const drop = p * (10 + i * 4);
+        const sway = (b.reduced ? 0 : Math.sin(b.frame * 0.3 + i)) * p * 3;
+        ctx.save();
+        ctx.translate(sx + sway, drop);
+        ctx.rotate((i % 2 === 0 ? 1 : -1) * p * 0.6);
+        ctx.globalAlpha = 1 - p * 0.7;
+        ctx.fillStyle = PALETTE.paper;
+        ctx.fillRect(0, -10, 26 / strips - 0.5, 20);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.4;
+        wrect(ctx, b, 0, -10, 26 / strips - 0.5, 20, 1);
+        ctx.restore();
+      }
+      break;
+    }
+    case 'defeat_tornpage': {
+      // TORN-OUT PAGE — a ragged sheet rips up from below, sweeping the tank off with it
+      ctx.save();
+      ctx.translate(0, -p * 30);
+      ctx.rotate((b.reduced ? 0 : Math.sin(b.frame * 0.15)) * 0.06);
+      ctx.globalAlpha = 1 - p * 0.5;
+      // the page: a paper rect with a jagged torn bottom edge
+      ctx.fillStyle = PALETTE.paper;
+      ctx.strokeStyle = PALETTE.graphite;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-17, -16);
+      ctx.lineTo(17, -16);
+      ctx.lineTo(17, 10);
+      for (let i = 6; i >= -6; i--) ctx.lineTo((i * 17) / 6, 10 + ((i % 2 === 0 ? 1 : -1) * 3));
+      ctx.lineTo(-17, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // the tank still drawn on the page, fading
+      ctx.globalAlpha = 1 - p;
+      ctx.fillStyle = PALETTE.paper;
+      ctx.fillRect(-13, -10, 26, 20);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      wrect(ctx, b, -13, -10, 26, 20, 1.6);
+      ctx.restore();
       break;
     }
     case 'defeat_goldcrumple':

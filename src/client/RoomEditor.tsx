@@ -12,15 +12,22 @@ import {
   ROOM_COLS,
   ROOM_ROWS,
   Tile,
+  areaDifficultyBudget,
+  areaDifficultyFloor,
   deserializeRoom,
   emptyRoom,
   isEnemyTile,
   paintableTilesForFloor,
+  roomDifficulty,
   serializeRoom,
   validateRoom,
+  SINGLETON_ENEMY_TILES,
   type AuthoredRoom,
   type TileId,
 } from '../shared/room';
+
+/** Enemies capped at one per room (the black tank) — checked live so a 2nd placement is a no-op. */
+const SINGLETONS = new Set<TileId>(SINGLETON_ENEMY_TILES);
 
 const TILE_LABEL: Record<number, string> = {
   [Tile.Empty]: 'erase',
@@ -42,6 +49,11 @@ const TILE_LABEL: Record<number, string> = {
   [Tile.EnemyStapleGun]: 'staple gun',
   [Tile.EnemySmudgeWraith]: 'smudge wraith',
   [Tile.EnemyGlobMother]: 'glob mother',
+  [Tile.EnemyGlueGunner]: 'glue gunner',
+  [Tile.EnemyPushpin]: 'pushpin',
+  [Tile.EnemyEraser]: 'eraser drone',
+  [Tile.EnemyDoodlebug]: 'doodlebug',
+  [Tile.EnemyBlackTank]: 'black tank (max 1)',
 };
 const TILE_FILL: Record<number, string> = {
   [Tile.Empty]: 'transparent',
@@ -63,6 +75,11 @@ const TILE_FILL: Record<number, string> = {
   [Tile.EnemyStapleGun]: '#5a5a5a', // grey machine
   [Tile.EnemySmudgeWraith]: 'rgba(90,90,90,0.6)', // smudge grey
   [Tile.EnemyGlobMother]: '#1f2a52', // big ink glob
+  [Tile.EnemyGlueGunner]: '#c99a5b', // glue amber
+  [Tile.EnemyPushpin]: '#8c1d2c', // red pin head
+  [Tile.EnemyEraser]: '#e0a0b0', // pink eraser
+  [Tile.EnemyDoodlebug]: '#46603a', // buzzing green
+  [Tile.EnemyBlackTank]: '#1a1a1a', // coal black
 };
 /** A short glyph drawn on enemy/tear tiles so they read apart in the grid. */
 const TILE_GLYPH: Record<number, string> = {
@@ -79,6 +96,11 @@ const TILE_GLYPH: Record<number, string> = {
   [Tile.EnemyStapleGun]: '⊟',
   [Tile.EnemySmudgeWraith]: '☁',
   [Tile.EnemyGlobMother]: '●',
+  [Tile.EnemyGlueGunner]: '◍',
+  [Tile.EnemyPushpin]: '📌',
+  [Tile.EnemyEraser]: '▭',
+  [Tile.EnemyDoodlebug]: '✈',
+  [Tile.EnemyBlackTank]: '◼',
 };
 
 export const RoomEditor = ({
@@ -106,6 +128,11 @@ export const RoomEditor = ({
   const [submitting, setSubmitting] = useState(false);
 
   const validity = useMemo(() => validateRoom(room), [room]);
+  // live difficulty meter: the placed enemies' value must land in the area's band [min..budget]
+  const difficulty = useMemo(() => roomDifficulty(room), [room]);
+  const budget = useMemo(() => areaDifficultyBudget(room.floor), [room.floor]);
+  const floorMin = useMemo(() => areaDifficultyFloor(room.floor), [room.floor]);
+  const offBudget = difficulty < floorMin || difficulty > budget;
   const data = useMemo(() => serializeRoom(room), [room]);
   const tested = testedData === data; // must playtest THIS exact room before submitting
   // the paint palette is gated by the chosen area (terrain + that area's allowed enemies)
@@ -127,6 +154,15 @@ export const RoomEditor = ({
 
   const paint = (x: number, y: number): void => {
     if (room.tiles[y]![x] === tool) return;
+    // singleton enemies (the black tank) are capped at one per room — placing a 2nd is a no-op with a
+    // hint. (Painting OVER the existing one, or replacing it, is fine: we only block a net increase.)
+    if (SINGLETONS.has(tool) && room.tiles[y]![x] !== tool) {
+      const already = room.tiles.some((r) => r.some((t) => t === tool));
+      if (already) {
+        setStatus(`only one ${TILE_LABEL[tool] ?? 'of that enemy'} per room`);
+        return;
+      }
+    }
     const tiles = room.tiles.map((r) => r.slice());
     tiles[y]![x] = tool;
     update({ ...room, tiles });
@@ -172,6 +208,12 @@ export const RoomEditor = ({
               {a.name}
             </button>
           ))}
+          <span
+            className={`editor-difficulty ${offBudget ? 'over' : ''}`}
+            title="this room's threat must land within the page's range"
+          >
+            difficulty {difficulty} ({floorMin}–{budget})
+          </span>
         </div>
 
         <div className="editor-tools">
@@ -187,29 +229,48 @@ export const RoomEditor = ({
           ))}
         </div>
 
+        {/* A fixed tape-steel WALL RING surrounds the authored grid — the same border the live room
+            wraps every room in, so the editor matches the real playfield. The ring is non-paintable;
+            the inner ROOM_COLS×ROOM_ROWS is the drawable area. */}
         <div
           className="editor-grid"
           style={{
-            gridTemplateColumns: `repeat(${ROOM_COLS}, 1fr)`,
-            aspectRatio: `${ROOM_COLS} / ${ROOM_ROWS}`,
+            gridTemplateColumns: `repeat(${ROOM_COLS + 2}, 1fr)`,
+            aspectRatio: `${ROOM_COLS + 2} / ${ROOM_ROWS + 2}`,
           }}
           onPointerDown={() => setPainting(true)}
           onPointerUp={() => setPainting(false)}
           onPointerLeave={() => setPainting(false)}
         >
-          {room.tiles.flatMap((row, y) =>
-            row.map((t, x) => (
-              <button
-                key={`${x},${y}`}
-                className="editor-cell"
-                aria-label={`cell ${x},${y}: ${TILE_LABEL[t]}`}
-                style={{ background: TILE_FILL[t] }}
-                onPointerDown={() => paint(x, y)}
-                onPointerEnter={() => painting && paint(x, y)}
-              >
-                {TILE_GLYPH[t] ?? ''}
-              </button>
-            ))
+          {Array.from({ length: ROOM_ROWS + 2 }, (_, gy) =>
+            Array.from({ length: ROOM_COLS + 2 }, (_, gx) => {
+              const wall = gx === 0 || gy === 0 || gx === ROOM_COLS + 1 || gy === ROOM_ROWS + 1;
+              if (wall) {
+                return (
+                  <div
+                    key={`w${gx},${gy}`}
+                    className="editor-cell wall"
+                    aria-hidden="true"
+                    style={{ background: TILE_FILL[Tile.Tape] }}
+                  />
+                );
+              }
+              const x = gx - 1;
+              const y = gy - 1;
+              const t = room.tiles[y]![x]!;
+              return (
+                <button
+                  key={`${x},${y}`}
+                  className="editor-cell"
+                  aria-label={`cell ${x},${y}: ${TILE_LABEL[t]}`}
+                  style={{ background: TILE_FILL[t] }}
+                  onPointerDown={() => paint(x, y)}
+                  onPointerEnter={() => painting && paint(x, y)}
+                >
+                  {TILE_GLYPH[t] ?? ''}
+                </button>
+              );
+            })
           )}
         </div>
 

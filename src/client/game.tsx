@@ -7,6 +7,9 @@ import { trpc } from './trpc';
 import { RoomEditor } from './RoomEditor';
 import { RoomGallery } from './RoomGallery';
 import { Shop } from './Shop';
+import { Bestiary } from './Bestiary';
+import { Tutorial } from './Tutorial';
+import { PauseMenu } from './PauseMenu';
 import { TankAvatar } from './TankAvatar';
 import type { CosmeticProfile } from '../shared/ink';
 import type { RunScore } from '../shared/sim/score';
@@ -18,6 +21,16 @@ import type { CosmeticSlotId } from '../shared/cosmetics';
 /** Presentation-only equipped loadout (slot → cosmetic id), mirrored from the server shop snapshot. */
 type Loadout = Record<CosmeticSlotId, string>;
 
+/** A short stable token for a run's replay — the share-idempotency key (one comment per distinct run). */
+const hashToken = (replay: string): string => {
+  let h = 2166136261 >>> 0; // FNV-1a
+  for (let i = 0; i < replay.length; i++) {
+    h ^= replay.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h.toString(36) + replay.length.toString(36);
+};
+
 /**
  * Page host for the expanded game view. React mounts the canvas (the game draws itself via the RAF
  * loop in boot.ts) and owns the Daily Doodle network glue: fetch today's seed, submit the run on
@@ -26,6 +39,8 @@ type Loadout = Record<CosmeticSlotId, string>;
 export const App = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handleRef = useRef<GameHandle | null>(null);
+  // the just-finished run's replay (for the "share" action's idempotency token)
+  const lastReplayRef = useRef<string>('');
   const [result, setResult] = useState<RunScore | null>(null);
   const [board, setBoard] = useState<LeaderboardView | null>(null);
   const [myRank, setMyRank] = useState<number | null>(null);
@@ -34,11 +49,19 @@ export const App = () => {
   const [editing, setEditing] = useState(false);
   const [gallery, setGallery] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [bestiaryOpen, setBestiaryOpen] = useState(false);
   // the player's equipped cosmetic loadout + drawn emblem (presentation-only); drawn on the tank,
   // refreshed when the shop closes (equipping/drawing changes them). undefined ⇒ render with defaults.
   const [loadout, setLoadout] = useState<Loadout | undefined>(undefined);
   const [emblemData, setEmblemData] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  // pause overlay (in-run how-to-play + terrain legend); holds the sim clock while up
+  const [paused, setPaused] = useState(false);
+  // per-user progress: the daily streak + whether the first-run tutorial has been seen
+  const [streak, setStreak] = useState<{ current: number; best: number }>({ current: 0, best: 0 });
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  // share-run state: the idempotency token for the finished run + whether we've shared/are sharing it
+  const [shareState, setShareState] = useState<'idle' | 'sharing' | 'shared' | 'error'>('idle');
   // null = the mode menu is up (no game booted yet); otherwise the chosen game mode is running
   const [mode, setMode] = useState<ModeId | null>(null);
   // when set, the canvas runs a single-room sandbox testing this authored room (editor preview)
@@ -75,6 +98,8 @@ export const App = () => {
 
     const onRunEnd = (score: RunScore, replay: string): void => {
       setResult(score);
+      lastReplayRef.current = replay; // kept so the player can share THIS run (token = its hash)
+      setShareState('idle');
       // Bank ink for EVERY run (Daily and Infinite), win or death — server re-sims to compute it.
       void (async () => {
         try {
@@ -101,7 +126,10 @@ export const App = () => {
             total: score.total,
             build: { stats: score.stats, pens: score.pens },
           });
-          if (res.ok) setMyRank(res.rank);
+          if (res.ok) {
+            setMyRank(res.rank);
+            if (res.streak) setStreak(res.streak); // the daily streak advanced by this run
+          }
           setBoard(await trpc.leaderboard.get.query(undefined));
         } catch {
           /* offline / not in a post — leave the board empty */
@@ -176,6 +204,69 @@ export const App = () => {
     handleRef.current?.setLoadout(loadout, emblemData);
   }, [loadout, emblemData]);
 
+  // fetch per-user progress once on mount: the daily streak (shown on the menu) and whether to auto-show
+  // the first-run tutorial. Signed-out users get seenTutorial=true, so it never nags them.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const prog = await trpc.progress.get.query();
+        setStreak(prog.streak);
+        if (!prog.seenTutorial) setTutorialOpen(true);
+      } catch {
+        /* offline / signed out — skip the tutorial, no streak */
+      }
+    })();
+  }, []);
+
+  // apply pause to the running game (holds the sim clock). Any open menu overlay also implicitly pauses.
+  const overlayUp = paused || tutorialOpen || shopOpen || bestiaryOpen || gallery || editing;
+  useEffect(() => {
+    handleRef.current?.setPaused(overlayUp);
+  }, [overlayUp]);
+
+  // Esc / P toggles pause while a run is live (not on the menu, not during a room test, not with another
+  // overlay already up). Enter/Space would collide with fire, so pause is its own key.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' && e.key !== 'p' && e.key !== 'P') return;
+      if (mode === null || testRoomData || tutorialOpen || shopOpen || bestiaryOpen || gallery || editing)
+        return;
+      if (result) return; // results overlay up — Esc shouldn't pause a finished run
+      e.preventDefault();
+      setPaused((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, testRoomData, tutorialOpen, shopOpen, bestiaryOpen, gallery, editing, result]);
+
+  // dismiss the first-run tutorial: flag the server so it never auto-shows again, then play.
+  const finishTutorial = (): void => {
+    setTutorialOpen(false);
+    void trpc.progress.seenTutorial.mutate().catch(() => {});
+  };
+
+  // share the just-finished run as a Reddit comment on the post (once per run).
+  const shareRun = (): void => {
+    if (!result || shareState === 'sharing' || shareState === 'shared') return;
+    setShareState('sharing');
+    void (async () => {
+      try {
+        const res = await trpc.share.run.mutate({
+          depth: result.depth,
+          seconds: result.seconds,
+          won: result.won,
+          reachedCover: result.reachedCover,
+          total: result.total,
+          line: shareLine(result),
+          token: hashToken(lastReplayRef.current),
+        });
+        setShareState(res.ok ? 'shared' : 'error');
+      } catch {
+        setShareState('error');
+      }
+    })();
+  };
+
   const dismiss = (): void => {
     setResult(null);
     setBoard(null);
@@ -202,6 +293,15 @@ export const App = () => {
         >
           {muted ? '🔇' : '🔊'}
         </button>
+        {mode !== null && !testRoomData && !result && (
+          <button
+            className="draw-room-btn"
+            aria-label={paused ? 'resume' : 'pause'}
+            onClick={() => setPaused((v) => !v)}
+          >
+            {paused ? '▶ resume' : '⏸ pause'}
+          </button>
+        )}
         <button className="draw-room-btn" onClick={() => setShopOpen(true)}>
           ✒ stall
         </button>
@@ -228,6 +328,7 @@ export const App = () => {
       )}
       {mode === null && !testRoomData && (
         <ModeMenu
+          streak={streak}
           onPick={(m) => {
             setResult(null);
             setBoard(null);
@@ -235,6 +336,21 @@ export const App = () => {
             setMode(m);
           }}
           onShop={() => setShopOpen(true)}
+          onBestiary={() => setBestiaryOpen(true)}
+          onHowTo={() => setTutorialOpen(true)}
+        />
+      )}
+      {tutorialOpen && <Tutorial onDone={finishTutorial} />}
+      {paused && (
+        <PauseMenu
+          onResume={() => setPaused(false)}
+          onMenu={() => {
+            setPaused(false);
+            setMode(null);
+            setResult(null);
+            setBoard(null);
+            setMyRank(null);
+          }}
         />
       )}
       {result && (
@@ -243,8 +359,11 @@ export const App = () => {
           board={board}
           myRank={myRank}
           inkEarned={inkEarned}
+          streak={streak}
           myProfile={loadout ? { loadout, emblem: emblemData } : undefined}
           infinite={mode === Mode.Infinite}
+          shareState={shareState}
+          onShare={shareRun}
           onDismiss={dismiss}
           onMenu={() => {
             setMode(null);
@@ -265,15 +384,39 @@ export const App = () => {
       )}
       {gallery && <RoomGallery onClose={() => setGallery(false)} />}
       {shopOpen && <Shop onClose={() => setShopOpen(false)} />}
+      {bestiaryOpen && <Bestiary onClose={() => setBestiaryOpen(false)} />}
     </div>
   );
 };
 
-const ModeMenu = ({ onPick, onShop }: { onPick: (m: ModeId) => void; onShop: () => void }) => (
+const StreakBadge = ({ streak }: { streak: { current: number; best: number } }) => {
+  if (streak.current <= 0) return null;
+  return (
+    <div className="streak-badge" title={`best streak: ${streak.best} days`}>
+      🔥 {streak.current}-day streak
+      {streak.current >= streak.best && streak.best > 1 && <span className="streak-best"> · best!</span>}
+    </div>
+  );
+};
+
+const ModeMenu = ({
+  streak,
+  onPick,
+  onShop,
+  onBestiary,
+  onHowTo,
+}: {
+  streak: { current: number; best: number };
+  onPick: (m: ModeId) => void;
+  onShop: () => void;
+  onBestiary: () => void;
+  onHowTo: () => void;
+}) => (
   <div className="overlay" role="dialog" aria-label="choose a mode">
     <div className="overlay-card menu-card">
       <h2 className="overlay-title">DOODLEBUG</h2>
-      <p className="overlay-share">a war doodled in the margins — pick a notebook</p>
+      <p className="overlay-share">a war doodled in the margins of a school notebook</p>
+      <StreakBadge streak={streak} />
       <div className="menu-modes">
         <button className="menu-mode" onClick={() => onPick(Mode.Daily)}>
           <span className="menu-mode-name">Daily Doodle</span>
@@ -281,22 +424,15 @@ const ModeMenu = ({ onPick, onShop }: { onPick: (m: ModeId) => void; onShop: () 
             today&rsquo;s shared 4-page dungeon — everyone gets the same seed; race the leaderboard
           </span>
         </button>
-        <button className="menu-mode" onClick={() => onPick(Mode.Infinite)}>
-          <span className="menu-mode-name">Infinite Notebook</span>
-          <span className="menu-mode-desc">
-            9 stages, a boss, then a reward — repeating forever &amp; getting harder. how deep can you go?
-          </span>
-        </button>
-        {/* TEMPORARY test mode — drop straight onto The Cover vs. the Student. Remove after testing. */}
-        <button className="menu-mode" onClick={() => onPick(Mode.CoverTest)}>
-          <span className="menu-mode-name">⚠ The Cover (test)</span>
-          <span className="menu-mode-desc">
-            straight to the Student bullet-hell — for tuning only, no leaderboard
-          </span>
-        </button>
       </div>
+      <button className="menu-stall" onClick={onHowTo}>
+        ❓ how to play
+      </button>
       <button className="menu-stall" onClick={onShop}>
         ✒ visit the stationery stall — spend your ink
+      </button>
+      <button className="menu-stall" onClick={onBestiary}>
+        📖 open the bestiary — know your enemy
       </button>
     </div>
   </div>
@@ -317,8 +453,11 @@ const RunOverlay = ({
   board,
   myRank,
   inkEarned,
+  streak,
   myProfile,
   infinite,
+  shareState,
+  onShare,
   onDismiss,
   onMenu,
 }: {
@@ -326,11 +465,29 @@ const RunOverlay = ({
   board: LeaderboardView | null;
   myRank: number | null;
   inkEarned: { earned: number; balance: number } | null;
+  streak: { current: number; best: number };
   myProfile: CosmeticProfile | undefined;
   infinite: boolean;
+  shareState: 'idle' | 'sharing' | 'shared' | 'error';
+  onShare: () => void;
   onDismiss: () => void;
   onMenu: () => void;
 }) => {
+  const shareBtn = (
+    <button
+      className="overlay-again share-btn"
+      onClick={onShare}
+      disabled={shareState === 'sharing' || shareState === 'shared'}
+    >
+      {shareState === 'shared'
+        ? '✓ shared to the comments'
+        : shareState === 'sharing'
+          ? 'sharing…'
+          : shareState === 'error'
+            ? '⚠ retry share'
+            : '💬 share my run'}
+    </button>
+  );
   // the "defeat card": your equipped Defeat animation (or your tank if you won) — what the community sees
   const card = (
     <div className="defeat-card">
@@ -377,6 +534,7 @@ const RunOverlay = ({
           {myRank !== null && <span className="overlay-rank">rank #{myRank}</span>}
         </div>
         <InkLine ink={inkEarned} />
+        <StreakBadge streak={streak} />
 
         {board && board.top.length > 0 && (
           <div className="overlay-board">
@@ -410,6 +568,7 @@ const RunOverlay = ({
           </div>
         )}
 
+        {shareBtn}
         <button className="overlay-again" onClick={onDismiss}>
           press R in the game to try again
         </button>

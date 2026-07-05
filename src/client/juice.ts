@@ -4,11 +4,12 @@
  * watching frame-to-frame deltas in the sim (hp drops, kills, boss hits) rather than sim callbacks.
  *
  * SFX are WebAudio synthesised on the fly (no asset files): short ballpoint "ticks", a paper "crunch"
- * on damage, and the doodlebug buzz tell. MUSIC (the looping per-area + boss tracks) is separate — the
- * `Music` class plays asset files from public/music. Both respect a muted flag and start after a gesture.
+ * on damage, and the doodlebug buzz tell. MUSIC (the looping per-area + boss tracks) is also fully
+ * synthesised now — the `Music` class lives in `./music` (a procedural school-march engine) and is
+ * re-exported here so callers keep importing it from `juice`. Both respect a muted flag / gesture.
  */
 import type { GameState } from '../shared/sim/types';
-import { RoomKind } from '../shared/sim/types';
+import { Phase, RoomKind } from '../shared/sim/types';
 
 export type Shake = { x: number; y: number; mag: number };
 
@@ -88,6 +89,12 @@ export class Sfx {
     this.blip(660, 0.1, 'triangle', 0.6);
     setTimeout(() => this.blip(880, 0.1, 'triangle', 0.6), 70);
   }
+  /** a rising "ka-chunk" chime when a depth band lands (a room cleared → the score jumps a full band). */
+  scoreUp(): void {
+    this.blip(520, 0.09, 'triangle', 0.5);
+    setTimeout(() => this.blip(780, 0.11, 'triangle', 0.55), 60);
+    setTimeout(() => this.blip(1040, 0.12, 'triangle', 0.5), 130);
+  }
 
   /** The doodlebug buzz — a low droning tell that runs while a boss is alive (eyes-up audio cue). */
   buzz(on: boolean): void {
@@ -124,15 +131,19 @@ export class Sfx {
   }
 }
 
-// ---- music (looped track files, per area + bosses) ---------------------------------------------
+// ---- music (procedurally synthesised, per area + bosses) ---------------------------------------
 
-/** The looping music tracks, served from public/music. `null` = silence (the Altar/devil deal). */
+/**
+ * The looping music tracks. These are now opaque THEME IDS (no asset files) — the procedural engine in
+ * `./music` maps each to a synthesised arrangement. `null` = silence (the Altar/devil deal). The string
+ * values are kept stable (they read like the old file paths) so nothing else has to change.
+ */
 export const Track = {
-  Margins: 'music/margins.mp3', // floor 0 — The Margins (First page music)
-  Detention: 'music/detention.wav', // floor 1 — Detention
-  BoxFort: 'music/boxfort.mp3', // floor 2 — The Box Fort (Box theme)
-  LastPage: 'music/lastpage.ogg', // floor 3 — The Last Page
-  Boss: 'music/boss.mp3', // ALL bosses (overrides the area track)
+  Margins: 'music/margins.mp3', // floor 0 — The Margins (jaunty doodle-march)
+  Detention: 'music/detention.wav', // floor 1 — Detention (heavier minor)
+  BoxFort: 'music/boxfort.mp3', // floor 2 — The Box Fort (busy skirmish)
+  LastPage: 'music/lastpage.ogg', // floor 3 — The Last Page (scorched, sparse)
+  Boss: 'music/boss.mp3', // ALL bosses (full military march — overrides the area track)
 } as const;
 export type TrackId = (typeof Track)[keyof typeof Track] | null;
 
@@ -145,73 +156,18 @@ const AREA_TRACKS: readonly TrackId[] = [Track.Margins, Track.Detention, Track.B
  * playing" — the controller only swaps when the id actually changes, so a tear never restarts a song.
  */
 export const trackForState = (s: JuiceSnapshot): TrackId => {
+  if (s.dead) return null; // the music cuts out the instant the tank crumples — silence over the defeat
   if (s.bossAlive) return Track.Boss;
   if (s.roomKind === RoomKind.Altar) return null; // the devil deal plays no music
   return AREA_TRACKS[Math.min(s.floor, AREA_TRACKS.length - 1)] ?? null;
 };
 
-/**
- * Plays the looping area/boss music from asset files via a single <audio> element. The track only
- * changes when `setTrack` is given a DIFFERENT id — so walking through a tear (same area) keeps the
- * song playing seamlessly; it crossfades only when the area changes, a boss starts/ends, or the Altar
- * silences it. Independent of the WebAudio Sfx (those are tiny synthesised blips).
- */
-export class Music {
-  private el: HTMLAudioElement | null = null;
-  private current: TrackId = undefined as unknown as TrackId; // force first setTrack to apply
-  private muted = false;
-
-  private ensure(): HTMLAudioElement | null {
-    if (this.el || typeof Audio === 'undefined') return this.el;
-    const a = new Audio();
-    a.loop = true; // each track loops until it's swapped
-    a.volume = 0.45;
-    a.preload = 'auto';
-    this.el = a;
-    return a;
-  }
-
-  /** Switch to `id` (a track URL, or null for silence). No-op when already on that track — that's what
-   *  keeps the song going across rooms. Safe to call every frame. */
-  setTrack(id: TrackId): void {
-    if (id === this.current) return;
-    this.current = id;
-    if (this.muted) return; // remembered; applied on unmute
-    this.apply(id);
-  }
-
-  private apply(id: TrackId): void {
-    const a = this.ensure();
-    if (!a) return;
-    if (id === null) {
-      a.pause();
-      return;
-    }
-    // resolve against the page URL so it works wherever the game HTML is served from
-    const url = new URL(id, document.baseURI).toString();
-    if (a.src !== url) {
-      a.src = url;
-      a.currentTime = 0;
-    }
-    void a.play().catch(() => {
-      /* autoplay may be blocked until a user gesture — the next setTrack/unmute after input retries */
-    });
-  }
-
-  setMuted(m: boolean): void {
-    this.muted = m;
-    if (!this.el) return;
-    if (m) this.el.pause();
-    else this.apply(this.current); // resume the remembered track
-  }
-
-  stop(): void {
-    if (this.el) {
-      this.el.pause();
-      this.el.src = '';
-    }
-  }
-}
+// The looping area/boss music is now procedurally synthesised (no asset files). The player lives in
+// `./music`; it's re-exported here so callers keep importing `Music` from `juice`. Same API as before
+// (setTrack/setMuted/stop): the track only changes when `setTrack` gets a DIFFERENT id, so a tear
+// within an area keeps the song playing; it fades only when the area/boss changes or the Altar silences.
+export { Music } from './music';
+import type { Music } from './music';
 
 /**
  * Diff the previous and current sim snapshots and emit juice (shake + sfx). Returns nothing; mutates
@@ -230,6 +186,10 @@ export type JuiceSnapshot = {
   floor: number;
   /** current room kind — the Altar (devil deal) plays NO music; bosses override with the boss track */
   roomKind: number;
+  /** the player has crumpled — cut the music (silence over the defeat animation) */
+  dead: boolean;
+  /** enemy rooms cleared — a rise means the score jumped a full band (drives the score-up chime) */
+  depth: number;
 };
 
 const FOE_DOODLEBUG = 6; // FoeKind.Doodlebug
@@ -245,12 +205,32 @@ export const snapshot = (s: GameState): JuiceSnapshot => ({
   buzzing: s.foes.some((f) => f.kind === FOE_DOODLEBUG && f.fire > 0),
   floor: s.floor,
   roomKind: s.roomKind,
+  dead: s.phase === Phase.Dead,
+  depth: s.depth,
 });
 
 const countCardboard = (s: GameState): number => {
   let n = 0;
   for (const row of s.grid) for (const c of row) if (c === 1) n++;
   return n;
+};
+
+/**
+ * A tiny shared "score just jumped a band" pulse. `applyJuice` kicks it when depth rises; the HUD's
+ * `drawScore` reads `scorePop()` each frame to briefly scale + colour the score readout, and ticks it
+ * down. Presentation-only module state (like the boil) — never touches the sim.
+ */
+const SCORE_POP_FRAMES = 26;
+let scorePopFrames = 0;
+export const kickScorePop = (): void => {
+  scorePopFrames = SCORE_POP_FRAMES;
+};
+/** 0..1 pop strength for this frame (1 = just landed), and advance the timer. Call once per HUD frame. */
+export const scorePop = (): number => {
+  if (scorePopFrames <= 0) return 0;
+  const t = scorePopFrames / SCORE_POP_FRAMES;
+  scorePopFrames--;
+  return t;
 };
 
 export const applyJuice = (
@@ -275,6 +255,13 @@ export const applyJuice = (
   if (prev.bossAlive && !cur.bossAlive) addShake(shake, 22); // boss down
   if (cur.bullets > prev.bullets) sfx.shoot();
   if (cur.cardCount < prev.cardCount) sfx.break();
+  // score juice: a room cleared → depth rose → the score jumps a full band. Chime + flag the HUD to
+  // pop the score readout (a brief scale/colour flash — see drawScore). Kick the shake a touch too.
+  if (cur.depth > prev.depth) {
+    sfx.scoreUp();
+    addShake(shake, 6);
+    kickScorePop();
+  }
   // the buzz tell: a hovering doodlebug drones (eyes-up!) and falls silent the instant it dives;
   // a boss on the page also keeps the buzz so you feel it even when it drifts off-screen.
   sfx.buzz(cur.buzzing || cur.bossAlive);

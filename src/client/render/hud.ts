@@ -16,6 +16,8 @@ import {
 } from '../../shared/sim/types';
 import type { Boil } from './doodle';
 import { wline, wrect } from './doodle';
+import { computeScore } from '../../shared/sim/score';
+import { scorePop } from '../juice';
 
 const FLOOR_NAMES = ['The Margins', 'Detention', 'The Box Fort', 'The Last Page'];
 const FLOOR_SUBTITLES = [
@@ -184,7 +186,51 @@ export const drawHUD = (ctx: CanvasRenderingContext2D, b: Boil, s: GameState): v
   }
   ctx.textAlign = 'left';
 
+  drawScore(ctx, s, w);
   drawInkwell(ctx, b, s, w);
+};
+
+/**
+ * Compact score label: 940 → "940", 12_300 → "12.3K", 2_200_360 → "2.2M", 100_000_000 → "100M". One
+ * decimal only when it carries info (drops a trailing ".0"), so a Cover clear reads "100M", not
+ * "100.0M". Keeps the top-centre readout narrow even at nine-figure Cover scores.
+ */
+const compactScore = (n: number): string => {
+  const fmt = (v: number, suffix: string): string => {
+    const s = v.toFixed(1);
+    return (s.endsWith('.0') ? s.slice(0, -2) : s) + suffix;
+  };
+  if (n >= 1_000_000_000) return fmt(n / 1_000_000_000, 'B');
+  if (n >= 1_000_000) return fmt(n / 1_000_000, 'M');
+  if (n >= 1_000) return fmt(n / 1_000, 'K');
+  return String(n);
+};
+
+/**
+ * Live SCORE readout, top-centre. Recomputes the leaderboard total every frame from the current sim
+ * state (via the same pure `computeScore` the run-end screen + server use), so the number the player
+ * watches tick up is exactly what they'll be ranked on. `won=false` here — the win / Cover bands are
+ * end-of-run bonuses, so mid-run this shows the score "as it stands." Depth jumps it a full band when a
+ * room clears; the time bonus bleeds down each second; style pops it on ricochet/flashy kills. Shown
+ * compact (2.2M) so it stays narrow even at a Cover clear's nine-figure total.
+ */
+const drawScore = (ctx: CanvasRenderingContext2D, s: GameState, w: number): void => {
+  const total = computeScore(s, false).total;
+  const pop = scorePop(); // 0..1 — a room just cleared (score jumped a band) → flash + scale the number
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '12px "Patrick Hand"';
+  ctx.fillText('score', w / 2, 22);
+  // during a pop: scale the number up (eases back to 1) and tint it margin-red, so a band landing reads.
+  const scale = 1 + pop * 0.5;
+  ctx.translate(w / 2, 46);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = pop > 0 ? PALETTE.margin : PALETTE.ink;
+  ctx.font = '22px "Gloria Hallelujah"';
+  ctx.fillText(compactScore(total), 0, 0);
+  ctx.restore();
+  ctx.textAlign = 'left';
 };
 
 /**
@@ -307,6 +353,41 @@ export const drawTitle = (ctx: CanvasRenderingContext2D, w: number, h: number): 
 };
 
 const NOTE_COLORS = ['#f7e98e', '#bfe3c0', '#f3c0c8'];
+
+/** A pickable card's hit rect in CANVAS px (for mobile tap targets). Mirrors the draw layout below. */
+export type CardRect = { x: number; y: number; w: number; h: number };
+
+/** Barracks/Item note rects (one per card), matching drawNotes' layout. */
+export const barracksCardRects = (w: number, h: number, count: number): CardRect[] => {
+  const noteW = 150;
+  const noteH = 140;
+  const gap = 28;
+  const total = count * noteW + (count - 1) * gap;
+  const left = (w - total) / 2;
+  const top = h / 2 - 70;
+  return Array.from({ length: count }, (_, i) => ({
+    x: left + i * (noteW + gap),
+    y: top,
+    w: noteW,
+    h: noteH,
+  }));
+};
+
+/** Altar pact-card rects (one per offer), matching drawAltar's layout. */
+export const altarCardRects = (w: number, count: number): CardRect[] => {
+  const cardW = 168;
+  const cardH = 88;
+  const gap = 26;
+  const total = count * cardW + (count - 1) * gap;
+  const left = (w - total) / 2;
+  const top = 72;
+  return Array.from({ length: count }, (_, i) => ({
+    x: left + i * (cardW + gap),
+    y: top,
+    w: cardW,
+    h: cardH,
+  }));
+};
 
 /** Draw a row of numbered sticky-notes (the Barracks card layout), one per card. */
 const drawNotes = (
@@ -456,7 +537,9 @@ export const drawAltar = (
       ctx.fillText(pactLabel(o), 0, 14);
       ctx.font = '11px "Patrick Hand"';
       ctx.fillStyle = PALETTE.graphite;
-      ctx.fillText(isPress ? 'damage-up vs. bosses' : '−1 heart', 0, 32);
+      // EVERY pact card costs a heart — for Press Harder, name its effect AND the cost so the damage-up
+      // devil deal reads its price the same as the stat cards.
+      ctx.fillText(isPress ? 'damage-up vs. bosses · −1 heart' : '−1 heart', 0, 32);
       ctx.restore();
       x += cardW + gap;
     });

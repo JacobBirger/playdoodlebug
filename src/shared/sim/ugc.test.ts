@@ -4,7 +4,8 @@ import { stampSerializedRoom } from './ugc';
 import { update } from './update';
 import { makeRng } from './rng';
 import { emptyInput } from './types';
-import { emptyRoom, serializeRoom, Tile } from '../room';
+import { emptyRoom, serializeRoom, Tile, ROOM_COLS, ROOM_ROWS } from '../room';
+import { Cell } from './types';
 
 const COLS = 20;
 const ROWS = 15;
@@ -84,6 +85,28 @@ describe('UGC injection', () => {
       const g = createGame(seed, COLS, ROWS, CELL, pool);
       expect(g.state.roomAuthor).toBeNull();
     }
+  });
+
+  it('on the minimum grid (room + 1-cell frame) every authored cell survives — no dropped edges', () => {
+    // option #2's guarantee: the play grid is always ≥ ROOM + 2, so a centred room never maps onto
+    // the tape frame. Stamp the canonical room on exactly that minimum grid and check the ring tiles.
+    const minCols = ROOM_COLS + 2;
+    const minRows = ROOM_ROWS + 2;
+    const r = emptyRoom();
+    // mark all four corners of the room's OUTER ring — the tiles most at risk of being clamped away
+    r.tiles[0]![0] = Tile.Cardboard;
+    r.tiles[0]![ROOM_COLS - 1] = Tile.Cardboard;
+    r.tiles[ROOM_ROWS - 1]![0] = Tile.Cardboard;
+    r.tiles[ROOM_ROWS - 1]![ROOM_COLS - 1] = Tile.Cardboard;
+    r.tiles[5]![5] = Tile.EnemyScribble;
+    r.tiles[8]![8] = Tile.Tear;
+    const game = createGame(1, minCols, minRows, CELL);
+    stampSerializedRoom(game.state, serializeRoom(r), 'edger', makeRng(7));
+    // the room is centred at offset (1,1); its ring corners land at the grid's inner corners, NOT the frame
+    expect(game.state.grid[1]![1]).toBe(Cell.Cardboard);
+    expect(game.state.grid[1]![minCols - 2]).toBe(Cell.Cardboard);
+    expect(game.state.grid[minRows - 2]![1]).toBe(Cell.Cardboard);
+    expect(game.state.grid[minRows - 2]![minCols - 2]).toBe(Cell.Cardboard);
   });
 
   it('a community room only injects on the AREA (floor) it was authored for', () => {

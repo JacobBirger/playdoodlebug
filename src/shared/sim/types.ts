@@ -127,12 +127,13 @@ export const FoeKind = {
   // ── early-area creatures (floors 0–1 only): the opening pages have their own bestiary ──
   Crumple: 9, // a wad of paper that rolls in a straight line, ricocheting off walls; contact-only
   Inkling: 10, // timid ink-blot: drifts AWAY from the player, only fires when cornered
-  PaperClip: 11, // skitters in quick random hops; harmless (contact-only) leading-practice target
+  PaperClip: 11, // skitters in quick random hops; no shot, but JABS the player on contact (CONTACT_FOE)
   DoodleSprout: 12, // stationary blob that buds weak scribbles (capped); a "kill the source" puzzle
   // ── late-area creatures (floors 2–3) ──
   StapleGun: 13, // stationary turret: fires a 3-shot burst of fast staples, then a long reload
   SmudgeWraith: 14, // stalker, invulnerable while standing on a smudge cell; killable only in the open
   GlobMother: 15, // 2-HP ink glob that splits into two weak children on death
+  GlueGunner: 16, // Box Fort tank: fires slow harmless glue shots that stamp glue tiles & gum the player
 } as const;
 export type FoeKindId = (typeof FoeKind)[keyof typeof FoeKind];
 
@@ -156,6 +157,12 @@ export type Bullet = {
   /** true once a PENCIL shot has bounced off a breakable box: it can no longer bounce off anything,
    * so its next contact (box/wall/foe) ends it. Rendered slightly lighter as the tell. */
   boxBounced: boolean;
+  /** GLUE GUNNER shot: does NO damage. Where it lands it stamps a Glue tile; if it hits the player it
+   * gums them (glue-speed for a few seconds) instead of dealing a hit. Rendered amber. */
+  glue?: boolean;
+  /** the FoeKind that fired this (foe bullets) — presentation only, tints the shot to its tank's colour
+   * (Red Tank shots red, Black Tank shots black). Absent ⇒ the default foe-shot green. */
+  src?: FoeKindId;
 };
 
 export type Flame = {
@@ -311,6 +318,10 @@ export type InkDrop = {
  *  (capped at PLAYER.startHp). Plain {x,y} — it doesn't magnet or scatter like ink. */
 export type HealthDrop = { x: number; y: number };
 
+/** ENDGAME: a snapped-pencil half dropped by a slain Monument. The player must physically WALK OVER it
+ *  to add it to `pencilPieces` (it doesn't magnet). Plain {x,y}; rendered large with a white outline. */
+export type PencilDrop = { x: number; y: number };
+
 export type Exit = { x: number; y: number; r: number } | null;
 
 /** What a room is for. Enemy rooms gate on a clear; Barracks/Boss/Item have their own gates. */
@@ -325,12 +336,15 @@ export const RoomKind = {
 } as const;
 export type RoomKindId = (typeof RoomKind)[keyof typeof RoomKind];
 
-/** Which run a Game is playing. Daily = the fixed 4-page dungeon; Infinite = endless sections. */
+/**
+ * Which run a Game is playing. Daily = the fixed 4-page dungeon (the ONLY mode offered in the menu).
+ * Infinite and CoverTest are NO LONGER SELECTABLE (removed from the menu) but their ids are kept —
+ * Mode ids are serialized into replays/Redis, so the enum is append-only; don't renumber or delete.
+ */
 export const Mode = {
   Daily: 0,
-  Infinite: 1, // "infinite notebook": 9 stages → boss → item room, repeating & escalating forever
-  CoverTest: 2, // TEMPORARY (testing): drop straight onto The Cover vs. the Student, skipping the run.
-  //                Not a real mode — for tuning the bullet-hell; expected to be removed after testing.
+  Infinite: 1, // RETIRED (menu-hidden): endless "infinite notebook" — id kept for replay back-compat
+  CoverTest: 2, // RETIRED (menu-hidden): straight-to-the-Cover tuning mode — id kept for back-compat
 } as const;
 export type ModeId = (typeof Mode)[keyof typeof Mode];
 
@@ -398,6 +412,12 @@ export type Input = {
    *  player aims by steering and fires with a button. When true the sim ignores aimX/aimY and sets the
    *  turret = hull angle. Held (not edge-triggered). Desktop leaves it false (mouse aims freely). */
   aimLock: boolean;
+  /** MOBILE twin-stick: the RIGHT stick aims the turret directly. When true the sim points the turret
+   *  along aimAngleMilli (overriding aimLock/aimX/aimY) and the player auto-fires. Held. */
+  aimStick: boolean;
+  /** turret angle command in integer MILLIRADIANS (atan2 of the right stick), valid when aimStick.
+   *  Integer-quantised so the recorded input stream stays byte-reproducible for the server replay. */
+  aimAngleMilli: number;
 };
 
 export const emptyInput = (): Input => ({
@@ -413,6 +433,8 @@ export const emptyInput = (): Input => ({
   aimX: 0,
   aimY: 0,
   aimLock: false,
+  aimStick: false,
+  aimAngleMilli: 0,
 });
 
 /** Phase the run is in (drives gating + render overlays). */
@@ -464,6 +486,9 @@ export type GameState = {
   inkDrops: InkDrop[];
   /** health pickups dropped by slain bosses; touching one restores 1 HP (capped at PLAYER.startHp). */
   healthDrops: HealthDrop[];
+  /** ENDGAME: snapped-pencil halves dropped by a slain Monument; walk over one to bank it into
+   *  `pencilPieces`. Like health drops, they don't magnet — the player chooses to grab it. */
+  pencilDrops: PencilDrop[];
   /** live running ink tally = drops absorbed so far this run (presentation; NOT the banked total). */
   inkCollected: number;
   /** enemies killed this run, indexed by the floor they died on. Drives ink earning (× floor value).

@@ -379,6 +379,13 @@ describe('new enemies — floor gating', () => {
     expect(appearsOn(FoeKind.GlobMother, 2)).toBe(false);
     expect(appearsOn(FoeKind.GlobMother, 3)).toBe(true);
   });
+
+  it('Glue Gunner appears ONLY on floor 2 (The Box Fort)', () => {
+    expect(appearsOn(FoeKind.GlueGunner, 0)).toBe(false);
+    expect(appearsOn(FoeKind.GlueGunner, 1)).toBe(false);
+    expect(appearsOn(FoeKind.GlueGunner, 2)).toBe(true);
+    expect(appearsOn(FoeKind.GlueGunner, 3)).toBe(false);
+  });
 });
 
 describe('difficulty budget spawning', () => {
@@ -645,6 +652,75 @@ describe('new enemies — behavior', () => {
       if (cellAt(g.state, gx, gy) === Cell.Smudge) smeared = true;
     }
     expect(smeared).toBe(true); // over time it smears smudge onto the floor
+  });
+});
+
+describe('Glue Gunner foe', () => {
+  const clearBand = (g: ReturnType<typeof createGame>, row: number): void => {
+    for (let x = 1; x < COLS - 1; x++) setCell(g.state, x, row, Cell.Empty);
+  };
+  // a glue shot travelling in +x — mirrors fireGlueAt (foe bullet, glue: true, no damage)
+  const glueShot = (g: ReturnType<typeof createGame>, x: number, y: number, vx: number) => {
+    g.state.bullets.push({
+      x,
+      y,
+      vx,
+      vy: 0,
+      bnc: 0,
+      life: 200,
+      foe: true,
+      pen: 0,
+      pierce: 0,
+      bounced: false,
+      boxBounced: false,
+      glue: true,
+    });
+    return g.state.bullets[g.state.bullets.length - 1]!;
+  };
+
+  it('fires a slow glue shot straight at the player', () => {
+    const g = createGame(1, COLS, ROWS, CELL);
+    const gg = buildFoe(FoeKind.GlueGunner, 6 * CELL, 6 * CELL, g.rng);
+    gg.fire = 0; // ready to fire
+    g.state.foes = [gg];
+    g.state.player.x = 10 * CELL; // directly to the right
+    g.state.player.y = 6 * CELL;
+    stepFoe(g.state, gg, g.rng);
+    expect(g.state.bullets.length).toBe(1);
+    const shot = g.state.bullets[0]!;
+    expect(shot.glue).toBe(true);
+    expect(shot.vx).toBeGreaterThan(0); // aimed toward the player (to the right)
+    expect(Math.abs(shot.vy)).toBeLessThan(0.01); // straight, no vertical component
+  });
+
+  it('its shot does NO damage but gums the player (glue timer) on a direct hit', () => {
+    const g = createGame(2, COLS, ROWS, CELL);
+    clearBand(g, 6);
+    g.state.foes = [];
+    g.state.player.x = 8 * CELL + CELL / 2;
+    g.state.player.y = 6 * CELL + CELL / 2;
+    g.state.player.inv = 0;
+    g.state.player.glue = 0;
+    const hp0 = g.state.player.hp;
+    glueShot(g, g.state.player.x - CELL, g.state.player.y, 8); // heading into the player
+    for (let i = 0; i < 12 && g.state.bullets.length > 0; i++) update(g, emptyInput());
+    expect(g.state.player.hp).toBe(hp0); // no damage
+    expect(g.state.player.glue).toBeGreaterThan(100); // gummed for several seconds (stickFrames)
+  });
+
+  it('its shot stamps a Glue tile on bare floor where it lands (into a wall)', () => {
+    const g = createGame(3, COLS, ROWS, CELL);
+    g.state.player.y = 2 * CELL; // keep the player out of the path
+    g.state.foes = [];
+    clearBand(g, 6);
+    setCell(g.state, 9, 6, Cell.Tape); // a wall to land against
+    setCell(g.state, 8, 6, Cell.Empty); // the cell just before it — must end up glue
+    glueShot(g, 5 * CELL + CELL / 2, 6 * CELL + CELL / 2, 8); // roll right into the wall
+    for (let i = 0; i < 30 && g.state.bullets.length > 0; i++) update(g, emptyInput());
+    // somewhere along row 6 (just before the wall) a Glue tile was stamped
+    let glued = false;
+    for (let x = 5; x <= 8; x++) if (cellAt(g.state, x, 6) === Cell.Glue) glued = true;
+    expect(glued).toBe(true);
   });
 });
 

@@ -268,9 +268,10 @@ describe('bosses', () => {
       // each half is shorter than the original
       expect(boss.worms[0]!.segs.length).toBeLessThan(startSegs);
       expect(boss.worms[1]!.segs.length).toBeLessThan(startSegs);
-      // …and FASTER than the parent (the swarm gets twitchier as it splits)
-      expect(boss.worms[0]!.speed).toBeGreaterThan(parentSpeed);
-      expect(boss.worms[1]!.speed).toBeGreaterThan(parentSpeed);
+      // …and keep the parent's speed EXACTLY — splitting never accelerates the worm (it's already fast
+      // from the start; see WORM.speed / speedSplitGain === 1).
+      expect(boss.worms[0]!.speed).toBe(parentSpeed);
+      expect(boss.worms[1]!.speed).toBe(parentSpeed);
     });
 
     it('the boss is dead only when every worm body is gone', () => {

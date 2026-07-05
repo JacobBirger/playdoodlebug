@@ -148,6 +148,7 @@ export const loadCurrentRoom = (game: Game): void => {
   s.parts = [];
   s.inkDrops = []; // run totals (inkCollected/killsByFloor) persist; in-flight drops don't cross rooms
   s.healthDrops = []; // boss health pickups don't carry into the next room
+  s.pencilDrops = []; // an uncollected Monument pencil piece doesn't carry over (grab it before the tear)
   s.laser = null;
   s.offers = [];
   s.pactOffers = [];
@@ -289,6 +290,7 @@ export const createGame = (
     parts: [],
     inkDrops: [],
     healthDrops: [],
+    pencilDrops: [],
     inkCollected: 0,
     killsByFloor: [],
     bossKillsByFloor: [],

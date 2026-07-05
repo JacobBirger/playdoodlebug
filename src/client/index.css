@@ -29,12 +29,14 @@ body,
   user-select: none;
 }
 
-/* the stage centres the page on the desk */
+/* the stage pins the page to the TOP of the desk (Game-Boy layout: screen up top, the empty desk +
+   the touch controls collect below). Horizontally centred; vertically anchored to the top. */
 #stage {
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
+  justify-items: center; /* horizontal: centre */
+  align-items: start; /* vertical: top, not centre — no dead space above the board */
 }
 
 /* the canvas IS the sheet of paper */
@@ -455,6 +457,15 @@ body,
   font-size: 13px;
   font-weight: bold;
 }
+.editor-difficulty {
+  margin-left: auto;
+  color: var(--graphite);
+  font-size: 13px;
+  font-weight: bold;
+}
+.editor-difficulty.over {
+  color: var(--margin);
+}
 .editor-tools {
   display: flex;
   flex-wrap: wrap;
@@ -503,6 +514,11 @@ body,
   font-size: 12px;
   line-height: 1;
   aspect-ratio: 1;
+}
+/* the fixed tape-steel wall ring around the drawable area — not paintable */
+.editor-cell.wall {
+  cursor: default;
+  box-shadow: inset 0 0 0 1px rgba(90, 90, 90, 0.35);
 }
 .editor-footer {
   display: flex;
@@ -757,4 +773,244 @@ body,
 }
 .tank-report:hover {
   color: var(--margin);
+}
+
+/* ── The Bestiary ─────────────────────────────────────────────────────────── */
+.beast-card {
+  width: min(560px, 94vw);
+}
+.beast-section {
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 18px;
+  color: var(--margin);
+  margin: 16px 0 8px;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 3px;
+}
+.beast-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.beast {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px;
+  border: 1.5px solid rgba(31, 42, 82, 0.35);
+  border-radius: 5px;
+  background: #fffdf6;
+}
+.beast-boss {
+  border-color: var(--margin);
+  background: #fff6f2;
+}
+.beast-thumb {
+  flex: 0 0 auto;
+  width: 72px;
+  height: 72px;
+  background: repeating-linear-gradient(0deg, transparent 0 11px, rgba(174, 191, 220, 0.28) 11px 12px),
+    repeating-linear-gradient(90deg, transparent 0 11px, rgba(174, 191, 220, 0.28) 11px 12px);
+  border: 1px solid rgba(31, 42, 82, 0.25);
+  border-radius: 3px;
+}
+.beast-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.beast-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.beast-name {
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 15px;
+  color: var(--ink);
+}
+.beast-alt {
+  font-family: 'Patrick Hand', sans-serif;
+  font-size: 11px;
+  color: var(--margin);
+  border: 1px solid var(--margin);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.beast-value {
+  flex: 0 0 auto;
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 13px;
+  color: var(--margin);
+  white-space: nowrap;
+}
+.beast-blurb {
+  margin: 3px 0 4px;
+  font-size: 14px;
+  line-height: 1.25;
+  color: var(--graphite);
+}
+.beast-pages {
+  font-size: 12px;
+  color: var(--ink);
+  opacity: 0.7;
+  font-style: italic;
+}
+.beast-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--graphite);
+  text-align: center;
+}
+
+/* ── Tutorial + Pause overlays ────────────────────────────────────────────── */
+.tut-card,
+.pause-card {
+  width: min(460px, 92vw);
+  text-align: left;
+}
+.tut-art {
+  font-size: 44px;
+  text-align: center;
+  color: var(--margin);
+  letter-spacing: 4px;
+  margin-bottom: 4px;
+}
+.tut-title {
+  text-align: center;
+  font-size: 24px;
+  margin-bottom: 10px;
+}
+.tut-lines {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.tut-dots {
+  display: flex;
+  gap: 7px;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.tut-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  opacity: 0.4;
+}
+.tut-dot.on {
+  background: var(--margin);
+  border-color: var(--margin);
+  opacity: 1;
+}
+.tut-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+.tut-skip {
+  background: none;
+  border: none;
+  color: var(--graphite);
+  font-family: 'Patrick Hand', sans-serif;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.tut-next {
+  margin: 0 !important;
+  width: auto !important;
+  padding: 8px 20px;
+}
+
+.pause-section {
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 16px;
+  color: var(--margin);
+  margin: 14px 0 8px;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 3px;
+}
+.pause-controls,
+.pause-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pause-controls li {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+}
+.pause-key {
+  flex: 0 0 128px;
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 12px;
+  color: var(--ink);
+}
+.pause-desc {
+  color: var(--graphite);
+}
+.pause-legend li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+}
+.pause-swatch {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+}
+.pause-legend-name {
+  flex: 0 0 108px;
+  color: var(--ink);
+}
+.pause-legend-desc {
+  color: var(--graphite);
+}
+
+/* ── Streak badge + share button ──────────────────────────────────────────── */
+.streak-badge {
+  margin: 0 auto 12px;
+  display: inline-block;
+  font-family: 'Gloria Hallelujah', cursive;
+  font-size: 14px;
+  color: #b4521f;
+  background: #fff3e6;
+  border: 2px dashed #d2503e;
+  border-radius: 6px;
+  padding: 5px 12px;
+}
+.streak-best {
+  color: var(--margin);
+  font-weight: bold;
+}
+.share-btn {
+  border-color: var(--margin) !important;
+  color: var(--margin) !important;
+}
+.share-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
 }

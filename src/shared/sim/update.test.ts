@@ -20,6 +20,7 @@ const scriptedInputs = (frames: number): Input[] => {
   const out: Input[] = [];
   for (let i = 0; i < frames; i++) {
     out.push({
+      ...emptyInput(),
       up: r.next() < 0.4,
       down: r.next() < 0.4,
       left: r.next() < 0.4,

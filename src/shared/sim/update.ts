@@ -42,6 +42,7 @@ import {
   MARGIN_SURFACE,
   WORM,
   GLOB_MOTHER,
+  GLUE_GUNNER,
   HEALTH_DROP,
   BOSS_INK_VALUE,
   bossHitDamage,
@@ -334,10 +335,17 @@ const updatePlayer = (s: GameState, rng: Rng, input: Input): void => {
   // record actual per-frame velocity (after wall sliding) so smart foes can lead their shots
   p.pvx = p.x - px0;
   p.pvy = p.y - py0;
-  // MOBILE: with aimLock the turret tracks the hull (gun points where you drive; you fire with a
-  // button). p.ang holds its last value while stopped, so the gun keeps its heading. Otherwise the
-  // turret aims at the pointer (desktop mouse / twin-stick).
-  p.tang = input.aimLock ? p.ang : Math.atan2(input.aimY - p.y, input.aimX - p.x);
+  // Turret heading, in priority order:
+  //  • aimStick (MOBILE twin-stick): the right stick aims the gun directly, independent of the hull —
+  //    angle comes from the input as integer milliradians (auto-fire is set alongside it in input.ts).
+  //  • aimLock (MOBILE, no right-stick input): the turret tracks the hull (aim by steering). p.ang
+  //    holds its last value while stopped, so the gun keeps its heading.
+  //  • otherwise (desktop mouse): the turret aims at the pointer.
+  p.tang = input.aimStick
+    ? input.aimAngleMilli / 1000
+    : input.aimLock
+      ? p.ang
+      : Math.atan2(input.aimY - p.y, input.aimX - p.x);
   applyTerrainToPlayer(s, rng);
 };
 
@@ -730,6 +738,16 @@ const updateFoeBullets = (s: GameState, rng: Rng): void => {
     } else if (!wallPierce && solidAt(s, b.x, b.y)) {
       b.life = 0; // any other solid stops it (unless it pierces walls)
     }
+    // GLUE GUNNER shot: harmless, but where it comes to rest it stamps a Glue tile (a slowing spill).
+    // Stamp when it stops this tick (hit a wall/box) OR when it runs out of life mid-air — only onto
+    // bare Empty floor. Prefer the landing cell; if that's a solid it just entered (wall/box), fall
+    // back to the cell it came FROM (the open floor beside the wall) so the spill lands on the ground.
+    if (b.glue && b.life <= 0) {
+      const cur: [number, number] = [Math.floor(b.x / s.cell), Math.floor(b.y / s.cell)];
+      const prev: [number, number] = [Math.floor(ox / s.cell), Math.floor(oy / s.cell)];
+      const target = cellAt(s, cur[0], cur[1]) === Cell.Empty ? cur : prev;
+      if (cellAt(s, target[0], target[1]) === Cell.Empty) setCell(s, target[0], target[1], Cell.Glue);
+    }
     // LASER POINTER buff: a MARKED foe can be detonated by an ENEMY's bullet too (friendly fire on the
     // painted target) — not just the player's. The bullet is spent on the kill and the blast chains
     // through other marked foes, exactly like a player-triggered detonation.
@@ -745,7 +763,17 @@ const updateFoeBullets = (s: GameState, rng: Rng): void => {
       }
     }
     const p = s.player;
-    if (p.hp > 0 && p.inv <= 0) {
+    // a GLUE shot hits regardless of i-frames (it's not damage): it gums the player for a few seconds
+    // (glue speed regardless of the tile underfoot), then is spent. A normal shot only lands out of inv.
+    if (b.glue && b.life > 0 && p.hp > 0) {
+      const dx = b.x - p.x;
+      const dy = b.y - p.y;
+      if (dx * dx + dy * dy < p.r * p.r) {
+        p.glue = GLUE_GUNNER.stickFrames;
+        b.life = 0;
+        for (let i = 0; i < 8; i++) puff(s, rng, p.x, p.y, 'board'); // amber glue splat
+      }
+    } else if (!b.glue && p.hp > 0 && p.inv <= 0) {
       const dx = b.x - p.x;
       const dy = b.y - p.y;
       if (dx * dx + dy * dy < p.r * p.r) {
@@ -809,6 +837,26 @@ const updateHealthDrops = (s: GameState): void => {
     }
   }
   s.healthDrops = remaining;
+};
+
+/**
+ * ENDGAME — dropped pencil pieces (from a slain Monument). Walking over one banks it into
+ * `pencilPieces` (capped at 2 — two Altars → the full pencil). Like health drops it doesn't magnet:
+ * the player must choose to grab it before taking the tear.
+ */
+const updatePencilDrops = (s: GameState): void => {
+  if (s.pencilDrops.length === 0) return;
+  const p = s.player;
+  if (p.hp <= 0) return; // dead players don't pick up
+  const remaining: typeof s.pencilDrops = [];
+  for (const d of s.pencilDrops) {
+    if (Math.hypot(p.x - d.x, p.y - d.y) <= HEALTH_DROP.pickupDist + p.r) {
+      s.pencilPieces = Math.min(2, s.pencilPieces + 1);
+    } else {
+      remaining.push(d);
+    }
+  }
+  s.pencilDrops = remaining;
 };
 
 /** Place the exit tear once the room is clear, then advance when the player reaches it. */
@@ -967,7 +1015,9 @@ export const update = (game: Game, input: Input): void => {
     s.bossKillsByFloor[s.floor] = (s.bossKillsByFloor[s.floor] ?? 0) + 1;
     s.inkCollected += BOSS_INK_VALUE;
     if (s.boss.kind === BossKind.Monument) {
-      s.pencilPieces = Math.min(2, s.pencilPieces + 1); // two Altars → two pieces → the full pencil
+      // drop a physical pencil piece at the death point — the player must WALK OVER it to bank it
+      // (updatePencilDrops adds to pencilPieces on touch). It doesn't magnet; grab it before the tear.
+      s.pencilDrops.push({ x: s.boss.x, y: s.boss.y });
     } else if (s.boss.kind === BossKind.Student) {
       // THE STUDENT is the final boss — beating it clears the Cover → Won. No heal drop (the reward is
       // the secret ending + the score; Phase 5 wires the multiplier/badge).
@@ -977,6 +1027,7 @@ export const update = (game: Game, input: Input): void => {
   }
 
   updateHealthDrops(s);
+  updatePencilDrops(s);
   updateParticles(s);
 
   if (s.player.hp <= 0) {

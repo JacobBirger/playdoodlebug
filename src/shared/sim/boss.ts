@@ -574,8 +574,8 @@ export const damageWorm = (boss: Boss, w: WormBody, rng: Rng, amount = 1): void 
   const i = boss.worms.indexOf(w);
   if (i < 0) return;
   if (w.segs.length >= WORM.minSplitSegs) {
-    // cut the chain in two; each half becomes its own worm heading apart, with ~half the hp and a
-    // SPEED BUMP over its parent (capped) — the more it splits, the twitchier the swarm gets.
+    // cut the chain in two; each half becomes its own worm heading apart, with ~half the hp. Children
+    // INHERIT the parent's speed unchanged (WORM.speedSplitGain is 1) — splitting never accelerates it.
     const mid = Math.floor(w.segs.length / 2);
     const front = w.segs.slice(0, mid);
     const back = w.segs.slice(mid);
