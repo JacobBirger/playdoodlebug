@@ -14,6 +14,7 @@ import {
   deserializeRoom,
   enemyTileToFoeKind,
   isEnemyTile,
+  spawnCell,
   tileToCell,
   type AuthoredRoom,
 } from '../room';
@@ -67,15 +68,19 @@ export const stampRoom = (
         tear = { x: gx * s.cell + s.cell / 2, y: gy * s.cell + s.cell / 2 };
         continue;
       }
+      if (tile === Tile.Spawn) continue; // the player-spawn marker isn't terrain (placed below)
       const cell = tileToCell(tile);
       if (cell !== null && cell !== Cell.Empty) s.grid[gy]![gx] = cell;
     }
   }
   s.authoredTear = tear;
 
-  // keep the player's spawn (room centre) clear
-  const pcx = Math.floor(cols / 2);
-  const pcy = Math.floor(rows / 2);
+  // the player spawns at the AUTHOR'S marked cell (mapped through the centring offset); legacy rooms
+  // without a marker fall back to the play-grid centre (the historical behaviour). Clamp inside border.
+  const sc = spawnCell(room);
+  const pcx = sc ? Math.min(cols - 2, Math.max(1, offX + sc.x)) : Math.floor(cols / 2);
+  const pcy = sc ? Math.min(rows - 2, Math.max(1, offY + sc.y)) : Math.floor(rows / 2);
+  // keep the spawn + its neighbours clear so the tank never starts buried
   for (let oy = -1; oy <= 1; oy++) {
     for (let ox = -1; ox <= 1; ox++) {
       const x = pcx + ox;

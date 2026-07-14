@@ -28,6 +28,13 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
+      },
+      {
+        "label": "DOODLEBUG: approve pending rooms",
+        "description": "Approve all pending community rooms into the live rotation",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/rooms-approve-pending"
       }
     ]
   },

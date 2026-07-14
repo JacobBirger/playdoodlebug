@@ -13,11 +13,13 @@ import { createGame } from '../../shared/sim/state';
 import { update } from '../../shared/sim/update';
 import { decodeReplay, MAX_REPLAY_FRAMES } from '../../shared/sim/replay';
 import { runInkFromState } from '../../shared/sim/ink';
+import { computeScore } from '../../shared/sim/score';
 import { Mode, Phase } from '../../shared/sim/types';
 import type { BankRunResult, ReplayPoolRoom } from '../../shared/ink';
 import { dateKey } from '../../shared/daily';
 import { markReachedCover } from './cover';
 import { setReachedCoverFlair } from './flair';
+import { saveGhost } from './ghosts';
 
 const walletKey = (username: string): string => `ink:wallet:${username}`;
 const bankedKey = (username: string): string => `ink:banked:${username}`;
@@ -100,6 +102,14 @@ export const bankRun = async (
   if (reachedCover) {
     await markReachedCover(dateKey(), username);
     await setReachedCoverFlair(username); // the Cover flair outranks the rank flair (see flair.ts)
+  }
+
+  // GHOST: keep the player's best VERIFIED Daily run of the day watchable from the leaderboard.
+  // The total comes from the re-simulated state (never the client), so a stored ghost is by
+  // construction a legitimate run. Best-effort — a ghost failure must never block the bank.
+  if (decoded.mode === Mode.Daily) {
+    const total = computeScore(game.state, game.state.phase === Phase.Won).total;
+    await saveGhost(dateKey(), username, total, replay, replayPool).catch(() => {});
   }
 
   // bank it (atomic incr)

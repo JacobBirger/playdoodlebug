@@ -8,6 +8,7 @@ import { updateFlairForDepth } from './core/flair';
 import { deleteRoom, getApprovedPool, getTopRooms, submitRoom, voteRoom } from './core/rooms';
 import { getRecentTanks, recordTank } from './core/gallery';
 import { bankRun, getWallet } from './core/ink';
+import { getGhost } from './core/ghosts';
 import { getStreak, touchStreak, hasSeenTutorial, markTutorialSeen } from './core/progress';
 import { shareRun } from './core/share';
 import {
@@ -92,6 +93,29 @@ export const appRouter = t.router({
     }),
   }),
 
+  /**
+   * The feed splash card's live data — kept to ONE light query so the inline view stays snappy:
+   * today's date, the current top 3, how many doodlers have run today, and the viewer's streak.
+   * This is what makes the feed post read differently every day (the Hook, visible before a tap).
+   */
+  splash: t.router({
+    get: publicProcedure.query(async () => {
+      const date = dateKey();
+      const username = await reddit.getCurrentUsername();
+      const [board, streak] = await Promise.all([
+        getLeaderboard(date, null, 3),
+        username ? getStreak(username) : Promise.resolve({ current: 0, best: 0 }),
+      ]);
+      return {
+        date,
+        username: username ?? null,
+        top: board.top.map((e) => ({ username: e.username, depth: e.depth, total: e.total })),
+        players: board.players,
+        streak: streak.current,
+      };
+    }),
+  }),
+
   /** Community rooms: submit, vote, browse (design §10B). */
   rooms: t.router({
     submit: publicProcedure.input(z.object({ data: z.string().max(400) })).mutation(async ({ input }) => {
@@ -161,6 +185,18 @@ export const appRouter = t.router({
         // the daily streak counts a real Daily run — extend/reset it and report the result.
         const streak = await touchStreak(username);
         return { ok: true as const, rank, players, streak };
+      }),
+  }),
+
+  /**
+   * GHOST REPLAYS: fetch a player's best verified run of the day (stored by bankRun after the
+   * server's own re-sim) so the client can replay it deterministically — "watch this run".
+   */
+  replay: t.router({
+    get: publicProcedure
+      .input(z.object({ username: z.string().min(1).max(64) }))
+      .query(async ({ input }) => {
+        return await getGhost(dateKey(), input.username);
       }),
   }),
 

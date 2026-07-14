@@ -528,6 +528,9 @@ export type GameState = {
   phase: PhaseId;
   /** frames remaining on the "new page" transition card (0 = not showing) */
   floorIntro: number;
+  /** frames remaining on the per-room "assess the room" freeze on entry (0 = live). While > 0 the player
+   *  can't move/aim/shoot and no enemy moves, fires, or acts (ROOM_FREEZE_FRAMES; set in loadCurrentRoom). */
+  roomFreeze: number;
   /** style metrics for the leaderboard "style" score (design §10A) */
   style: StyleTally;
   /** if the current room is a community submission, the author to credit on the wall (else null) */

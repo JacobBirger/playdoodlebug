@@ -10,7 +10,7 @@ import { Phase, PenId, RoomKind, FoeKind } from '../../shared/sim/types';
 import { exitLeadsToCover, hasFullPencil } from '../../shared/sim/state';
 import { drawPaper } from './paper';
 import { drawWalls } from './walls';
-import { drawFoe, drawTank, drawTankAmmo, drawTankFuel } from './tank';
+import { drawFoe, drawTank, drawTankAmmo, drawTankFuel, drawGlueIndicator } from './tank';
 import { drawDefeat, inkShotColor, type Loadout } from './cosmetics';
 import { drawBoss } from './boss';
 import {
@@ -22,8 +22,15 @@ import {
   drawWon,
   drawFloorIntro,
   drawRoomCredit,
+  drawRoomFreeze,
 } from './hud';
-import { PLAYER, FLOOR_INTRO_FRAMES, usesMagazine } from '../../shared/sim/constants';
+import {
+  PLAYER,
+  FLOOR_INTRO_FRAMES,
+  ROOM_FREEZE_FRAMES,
+  usesMagazine,
+} from '../../shared/sim/constants';
+import { damageFlash } from '../juice';
 
 const partColor = (key: string): string => {
   switch (key) {
@@ -38,6 +45,35 @@ const partColor = (key: string): string => {
     default:
       return PALETTE.graphite;
   }
+};
+
+/**
+ * DAMAGE VIGNETTE — the FPS-style "you got hit" red flash ringing the board's edges. A radial gradient
+ * (transparent centre → red at the corners) painted over the whole canvas, its alpha driven by the
+ * fading `strength` (0..1) from juice's `damageFlash()`. Uses PALETTE.margin (the game's damage/red-pen
+ * red). Presentation-only. Under reduced-motion it's softened (lower peak) so it reads as a steady tint,
+ * not a bright pulse. Drawn last, on top of everything.
+ */
+const drawDamageVignette = (
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  strength: number,
+  reduced: boolean
+): void => {
+  if (strength <= 0) return;
+  const cx = w / 2;
+  const cy = h / 2;
+  const inner = Math.min(w, h) * 0.35; // clear centre so the action stays readable
+  const outer = Math.hypot(w, h) / 2; // reaches the corners
+  const g = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+  g.addColorStop(0, 'rgba(210,80,62,0)'); // PALETTE.margin, transparent at the centre
+  g.addColorStop(1, 'rgba(210,80,62,1)'); // solid red at the edges (alpha applied via globalAlpha)
+  ctx.save();
+  ctx.globalAlpha = strength * (reduced ? 0.2 : 0.35); // calmer peak under reduced-motion
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
 };
 
 export type SceneFlags = {
@@ -328,6 +364,8 @@ export const renderScene = (
   if (s.player.hp > 0) {
     const blink = s.player.inv > 0 && (b.frame >> 2) & 1;
     if (!blink) {
+      // amber glue drips ringing the hull while gummed/slowed — vanishes when glue runs out
+      drawGlueIndicator(ctx, b, s.player, s.player.x, s.player.y);
       drawTank(
         ctx,
         b,
@@ -360,4 +398,13 @@ export const renderScene = (
   else if (s.phase === Phase.Won && !flags.suppressEndText) drawWon(ctx, w, h);
   else if (s.phase === Phase.Dead && !flags.suppressEndText) drawGameOver(ctx, w, h, s.depth);
   else if (s.floorIntro > 0) drawFloorIntro(ctx, w, h, s.floor, s.floorIntro, FLOOR_INTRO_FRAMES);
+  // room-entry freeze cue — a quiet "ready…" over the tank while the room holds still to be read. Skipped
+  // when the big page card is up (a new-floor entry shows that instead) or on end/barracks overlays.
+  else if (s.roomFreeze > 0 && s.player.hp > 0 && s.phase === Phase.Playing) {
+    drawRoomFreeze(ctx, s.player.x, s.player.y, s.roomFreeze, ROOM_FREEZE_FRAMES);
+  }
+
+  // DAMAGE VIGNETTE — the red "you got hit" edge flash, on top of EVERYTHING (incl. the HUD/overlays).
+  // Kicked by juice's applyJuice on the hit edge; fades over ~0.4s.
+  drawDamageVignette(ctx, w, h, damageFlash(), flags.reduced ?? false);
 };

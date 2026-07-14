@@ -141,7 +141,10 @@ local build — those are human verification steps.
   the foe's full radius via `hitsSolid` (not just the centre point) and relocate if a spawn would clip
   a wall — so a tank can't spawn half-buried and stuck. `foeRadius(kind)` (Inkling is bigger).
 - Community rooms: model + (de)serialization (area-tagged `"<floor>|<rows>"`) + validation (incl.
-  reachability/softlock, author-placed tear, per-area enemy allow-list, and a **difficulty BAND** — the
+  reachability/softlock, author-placed tear, a **required unique player-spawn marker** (`Tile.Spawn`,
+  id 80, char `'S'`) — reachability BFS's FROM that spawn; the injector places the tank there (mapped
+  through the centring offset); legacy rooms with no marker fall back to the play-grid centre —
+  per-area enemy allow-list, and a **difficulty BAND** — the
   room's total `FOE_VALUE` must land within the area's `[areaDifficultyFloor, areaDifficultyBudget]`
   (the same `FLOOR_DIFFICULTY` [min,max] the generator rolls), so it's neither a pushover nor a wall of
   threat) in `shared/room.ts`; injection (area-matched to the floor) in `sim/ugc.ts` + `sim/state.ts`;

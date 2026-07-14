@@ -28,6 +28,10 @@ export const Tile = {
   Smudge: Cell.Smudge,
   Staples: Cell.Staples,
   Tear: Cell.Tear,
+  // Author-only marker (id 80, below the enemy range): where the PLAYER tank spawns. Not terrain and
+  // not an enemy — the injector reads it to place the player, then treats the cell as open floor.
+  // Required on newly-authored rooms; legacy rooms without it fall back to the grid centre.
+  Spawn: 80,
   EnemyScribble: 90, // wandering grunt
   EnemySpiral: 91, // stationary rotating-spray turret
   EnemyPlane: 92, // diving flyer
@@ -55,7 +59,7 @@ export type TileId = (typeof Tile)[keyof typeof Tile];
 export const ENEMY_TILE_MIN = 90;
 export const isEnemyTile = (t: TileId): boolean => t >= ENEMY_TILE_MIN;
 
-/** Terrain tiles — paintable in every area. */
+/** Terrain tiles — paintable in every area. The player-spawn marker rides along in the palette. */
 export const TERRAIN_TILES: readonly TileId[] = [
   Tile.Empty,
   Tile.Cardboard,
@@ -64,6 +68,7 @@ export const TERRAIN_TILES: readonly TileId[] = [
   Tile.Glue,
   Tile.Staples,
   Tile.Tear,
+  Tile.Spawn,
 ];
 
 /**
@@ -231,6 +236,7 @@ const TILE_TO_CHAR: Record<number, string> = {
   [Tile.Smudge]: 's',
   [Tile.Staples]: 'p',
   [Tile.Tear]: 'x',
+  [Tile.Spawn]: 'S', // player spawn marker (uppercase — distinct from smudge 's')
   [Tile.EnemyScribble]: 'e',
   [Tile.EnemySpiral]: 'o',
   [Tile.EnemyPlane]: 'a',
@@ -307,6 +313,7 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   let open = 0;
   let solid = 0;
   let tears = 0;
+  let spawns = 0;
   let blackTanks = 0;
   const allowed = new Set(enemiesForFloor(room.floor));
   const singletons = new Set(SINGLETON_ENEMY_TILES);
@@ -322,7 +329,10 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
         if (singletons.has(t)) blackTanks++; // rare/heavy foes capped at one per room
         difficulty += foeValue(enemyTileToFoeKind(t)); // budget, not headcount (see below)
       } else if (t === Tile.Tear) tears++;
-      else if (t === Tile.Empty || t === Tile.Smudge) open++;
+      else if (t === Tile.Spawn) {
+        spawns++;
+        open++; // the spawn cell is open floor the player stands on
+      } else if (t === Tile.Empty || t === Tile.Smudge) open++;
       else if (t === Tile.Tape || t === Tile.Cardboard) solid++;
     }
   }
@@ -331,6 +341,9 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   if (blackTanks > 1) return { ok: false, reason: 'only one black tank per room' };
   if (tears < 1) return { ok: false, reason: 'place a tear — the room needs an exit' };
   if (tears > 1) return { ok: false, reason: 'place exactly one tear' };
+  // The player spawn is required and unique — it's where the tank starts, and reachability runs FROM it.
+  if (spawns < 1) return { ok: false, reason: 'place a player spawn — mark where the tank starts' };
+  if (spawns > 1) return { ok: false, reason: 'place exactly one player spawn' };
   const total = ROOM_COLS * ROOM_ROWS;
   if (open < total * 0.35) return { ok: false, reason: 'leave more open floor to move' };
   if (solid > total * 0.5) return { ok: false, reason: 'too many walls' };
@@ -348,12 +361,12 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
     return { ok: false, reason: `too difficult for ${areaName} (${difficulty}/${budget})` };
   }
 
-  // Anti-softlock: from the player's spawn (room centre) you must be able to REACH every enemy AND
-  // the tear (the exit). Tape-steel and staples are hard blockers; cardboard is breakable (you can
-  // shoot through it) so it counts as reachable. Prevents walling yourself in, fencing off an enemy
-  // you can never clear, or hiding the exit behind steel.
+  // Anti-softlock: from the player's spawn (the authored marker) you must be able to REACH every
+  // enemy AND the tear (the exit). Tape-steel and staples are hard blockers; cardboard is breakable
+  // (you can shoot through it) so it counts as reachable. Prevents walling yourself in, fencing off an
+  // enemy you can never clear, or hiding the exit behind steel.
   const reach = reachability(room);
-  if (!reach.spawnOpen) return { ok: false, reason: "don't block the centre — that's your spawn" };
+  if (!reach.spawnOpen) return { ok: false, reason: "don't block your spawn — the tank can't start there" };
   if (!reach.allEnemiesReachable) {
     return { ok: false, reason: 'an enemy is walled off — every enemy must be reachable' };
   }
@@ -363,12 +376,27 @@ export const validateRoom = (room: AuthoredRoom): RoomValidation => {
   return { ok: true };
 };
 
-/** Reachability of enemies + spawn + tear from the room centre, treating only Tape/Staples as walls. */
+/**
+ * The authored player-spawn cell in ROOM coordinates, or `null` for legacy rooms that predate the
+ * marker (the injector falls those back to the play-grid centre, matching the old behaviour; the
+ * validator falls those back to the room centre for its reachability BFS).
+ */
+export const spawnCell = (room: AuthoredRoom): { x: number; y: number } | null => {
+  for (let y = 0; y < ROOM_ROWS; y++) {
+    for (let x = 0; x < ROOM_COLS; x++) {
+      if (room.tiles[y]![x] === Tile.Spawn) return { x, y };
+    }
+  }
+  return null;
+};
+
+/** Reachability of enemies + spawn + tear from the player spawn, treating only Tape/Staples as walls. */
 const reachability = (
   room: AuthoredRoom
 ): { spawnOpen: boolean; allEnemiesReachable: boolean; tearReachable: boolean } => {
-  const cx = Math.floor(ROOM_COLS / 2);
-  const cy = Math.floor(ROOM_ROWS / 2);
+  const spawn = spawnCell(room) ?? { x: Math.floor(ROOM_COLS / 2), y: Math.floor(ROOM_ROWS / 2) };
+  const cx = spawn.x;
+  const cy = spawn.y;
   const hardWall = (t: TileId): boolean => t === Tile.Tape || t === Tile.Staples;
 
   if (hardWall(room.tiles[cy]![cx]!)) {
@@ -464,6 +492,6 @@ export const tileToCell = (t: TileId): CellId | null => {
     case Tile.Empty:
       return Cell.Empty;
     default:
-      return null; // Enemy marker, Tear — not plain terrain
+      return null; // Enemy marker, Tear, Spawn — not plain terrain (handled by the injector)
   }
 };

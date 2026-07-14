@@ -26,6 +26,13 @@ import {
   type TileId,
 } from '../shared/room';
 
+/** A blank room that already has a player spawn at its centre (the spawn is required — seed a sane one). */
+const freshRoom = (floor?: number): AuthoredRoom => {
+  const r = emptyRoom(floor);
+  r.tiles[Math.floor(ROOM_ROWS / 2)]![Math.floor(ROOM_COLS / 2)] = Tile.Spawn;
+  return r;
+};
+
 /** Enemies capped at one per room (the black tank) — checked live so a 2nd placement is a no-op. */
 const SINGLETONS = new Set<TileId>(SINGLETON_ENEMY_TILES);
 
@@ -37,6 +44,7 @@ const TILE_LABEL: Record<number, string> = {
   [Tile.Glue]: 'glue',
   [Tile.Staples]: 'staples',
   [Tile.Tear]: 'tear (exit)',
+  [Tile.Spawn]: 'player spawn',
   [Tile.EnemyScribble]: 'scribble-tank',
   [Tile.EnemySpiral]: 'spiral turret',
   [Tile.EnemyPlane]: 'paper plane',
@@ -63,6 +71,7 @@ const TILE_FILL: Record<number, string> = {
   [Tile.Glue]: 'rgba(210,170,70,0.5)',
   [Tile.Staples]: '#5a5a5a',
   [Tile.Tear]: 'rgba(31,42,82,0.15)',
+  [Tile.Spawn]: 'rgba(31,42,82,0.28)', // player ink navy, translucent
   [Tile.EnemyScribble]: '#46603a',
   [Tile.EnemySpiral]: '#46603a',
   [Tile.EnemyPlane]: '#46603a',
@@ -84,6 +93,7 @@ const TILE_FILL: Record<number, string> = {
 /** A short glyph drawn on enemy/tear tiles so they read apart in the grid. */
 const TILE_GLYPH: Record<number, string> = {
   [Tile.Tear]: '↯',
+  [Tile.Spawn]: '⌖', // a target reticle — "the tank starts here"
   [Tile.EnemyScribble]: '✷',
   [Tile.EnemySpiral]: '✺',
   [Tile.EnemyPlane]: '➤',
@@ -120,7 +130,7 @@ export const RoomEditor = ({
   onChange: (data: string) => void;
 }) => {
   const [room, setRoom] = useState<AuthoredRoom>(() =>
-    initialData ? deserializeRoom(initialData) : emptyRoom()
+    initialData ? deserializeRoom(initialData) : freshRoom()
   );
   const [tool, setTool] = useState<TileId>(Tile.Cardboard);
   const [painting, setPainting] = useState(false);
@@ -164,6 +174,10 @@ export const RoomEditor = ({
       }
     }
     const tiles = room.tiles.map((r) => r.slice());
+    // the player spawn is unique — placing a new one MOVES it (clear any existing spawn first).
+    if (tool === Tile.Spawn) {
+      for (const r of tiles) for (let i = 0; i < r.length; i++) if (r[i] === Tile.Spawn) r[i] = Tile.Empty;
+    }
     tiles[y]![x] = tool;
     update({ ...room, tiles });
   };
@@ -176,7 +190,7 @@ export const RoomEditor = ({
       const res = await trpc.rooms.submit.mutate({ data: serializeRoom(room) });
       if (res.ok) {
         setStatus('submitted! the class will vote on it.');
-        update(emptyRoom());
+        update(freshRoom());
       } else {
         setStatus(res.reason);
       }
@@ -192,9 +206,9 @@ export const RoomEditor = ({
       <div className="editor-card">
         <h2 className="overlay-title">draw a room</h2>
         <p className="editor-hint">
-          pick the page you're drawing for, paint it, place at least one enemy and one tear (the exit
-          — must be reachable), then playtest &amp; submit. top-voted rooms enter the dungeon on that
-          page, credited to you.
+          pick the page you're drawing for, paint it, then place a player spawn (⌖ — where your tank
+          starts), at least one enemy, and one tear (the exit — both must be reachable from the spawn).
+          playtest &amp; submit; top-voted rooms enter the dungeon on that page, credited to you.
         </p>
 
         <div className="editor-areas" role="group" aria-label="area">
@@ -284,7 +298,7 @@ export const RoomEditor = ({
                   : 'tested — ready to submit')}
           </span>
           <div className="editor-actions">
-            <button className="btn ghost" onClick={() => update(emptyRoom(room.floor))}>
+            <button className="btn ghost" onClick={() => update(freshRoom(room.floor))}>
               clear
             </button>
             <button className="btn ghost" onClick={onClose}>

@@ -311,6 +311,30 @@ export const drawFloorIntro = (
   ctx.textAlign = 'left';
 };
 
+/**
+ * ROOM-ENTRY FREEZE cue: a quiet "ready…" scrawl floating over the player while the room holds still on
+ * entry (ROOM_FREEZE_FRAMES), so the pause reads as an intentional beat to assess the room — not a hitch.
+ * Fades out over the last third of the freeze. Presentation-only; reads `roomFreeze` from the sim.
+ */
+export const drawRoomFreeze = (
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  framesLeft: number,
+  totalFrames: number
+): void => {
+  const t = framesLeft / totalFrames;
+  const alpha = t < 0.35 ? t / 0.35 : 1; // hold, then fade over the final third
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha)) * 0.85;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.graphite;
+  ctx.font = '15px "Patrick Hand"';
+  ctx.fillText('ready…', px, py - 34);
+  ctx.restore();
+  ctx.textAlign = 'left';
+};
+
 /** Credit a community room's author, scrawled on the wall (design §10B — authorship is the hook). */
 export const drawRoomCredit = (
   ctx: CanvasRenderingContext2D,

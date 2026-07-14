@@ -14,8 +14,13 @@ const roomKey = (id: string): string => `room:${id}`;
 const VOTES_ZSET = 'rooms:byVotes';
 const APPROVED_SET = 'rooms:approved';
 
-/** Auto-approve threshold: rooms at/above this many net votes enter the live pool. */
-const APPROVE_AT = 3;
+/**
+ * Auto-approve threshold: rooms at/above this many net votes enter the live pool. The author's own
+ * submit counts as +1, so 2 means "one other player liked it" — deliberately low so a young
+ * community's pool fills fast (a mod can also bulk-approve via the subreddit menu, see
+ * approvePendingRooms). validateRoom already gates quality/softlocks; votes are curation, not safety.
+ */
+const APPROVE_AT = 2;
 /** Cap the live pool so generation stays varied but bounded. */
 const POOL_CAP = 40;
 
@@ -111,6 +116,26 @@ export const deleteRoom = async (
   await redis.zRem(VOTES_ZSET, [id]);
   await redis.zRem(APPROVED_SET, [id]);
   return { ok: true };
+};
+
+/**
+ * MOD ACTION: approve every currently pending room into the live pool (subreddit menu item).
+ * For warming up a fresh install/demo post — every stored room already passed validateRoom (incl.
+ * reachability + difficulty band) at submit time, so this is a curation shortcut, not a safety skip.
+ * Returns how many rooms were newly approved.
+ */
+export const approvePendingRooms = async (): Promise<number> => {
+  const rows = await redis.zRange(VOTES_ZSET, 0, -1, { by: 'rank' });
+  let approved = 0;
+  for (const r of rows) {
+    const h = await redis.hGetAll(roomKey(r.member));
+    if (!h || !h.author || h.approved === 'true') continue;
+    await redis.hSet(roomKey(r.member), { approved: 'true' });
+    await redis.zAdd(APPROVED_SET, { member: r.member, score: r.score });
+    approved++;
+  }
+  if (approved > 0) await trimApproved();
+  return approved;
 };
 
 /** The live pool injected into runs: approved rooms, highest-voted first, capped. */

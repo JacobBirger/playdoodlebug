@@ -937,6 +937,17 @@ export const update = (game: Game, input: Input): void => {
     return;
   }
 
+  // ROOM-ENTRY FREEZE: on stepping through a tear the room holds its breath for ~1s (ROOM_FREEZE_FRAMES)
+  // so the player can read it. While it counts down NOTHING acts — the player can't move/aim/shoot and no
+  // enemy, boss, or bullet updates. Only particles settle. Applies to every room kind (enemy/Barracks/
+  // Altar/boss/Cover); the pick/exit just waits out the beat. (loadCurrentRoom clears bullets, so nothing
+  // is frozen mid-flight.)
+  if (s.roomFreeze > 0) {
+    s.roomFreeze--;
+    updateParticles(s);
+    return;
+  }
+
   if (s.phase === Phase.Barracks) {
     // movement still works for flavour, but the gate is the pick
     updatePlayer(s, game.rng, input);

@@ -17,36 +17,18 @@ const PAGES: Page[] = [
     title: 'you are a doodle at war',
     art: '✒',
     lines: [
-      'A bored kid drew you in the margins — and keeps drawing enemies.',
-      'Fight back, page by page, until you reach the hand holding the pen.',
-    ],
-  },
-  {
-    title: 'drive & aim',
-    art: '⇦⇧⇨',
-    lines: [
-      'Desktop: WASD / arrows drive · the mouse aims the turret · click or Space fires.',
-      'Touch: the LEFT pad drives, the RIGHT pad aims — and auto-fires while you hold it.',
-      'Q swaps between your pens · R reloads (and flattens you out after you crumple).',
+      'A bored kid drew you in the margins — fight back until you reach the hand holding the pen.',
+      'Desktop: WASD drives · mouse aims · click / Space fires · Q swaps pens · R reloads.',
+      'Touch: LEFT pad drives · RIGHT pad aims and auto-fires while held.',
     ],
   },
   {
     title: 'the page is the weapon',
     art: '▦',
     lines: [
-      'What a thing is drawn on is what it does:',
-      '• masking-tape walls RICOCHET your shots (the pencil loves this).',
-      '• cardboard boxes BURN — and block until you break them.',
-      '• spilled glue STICKS you · a tear in the page is the EXIT.',
-    ],
-  },
-  {
-    title: 'clear the room, find the tear',
-    art: '↯',
-    lines: [
-      'Wipe out a room and a TEAR opens — step through to the next page.',
-      'Your health IS the tank: it creases, tears, then crumples. Beat a boss for a patch.',
-      'That’s it. Go make a mess. ✷',
+      'What a thing is drawn on is what it does: tape RICOCHETS your shots, cardboard BURNS, glue STICKS you.',
+      'Clear the room and a TEAR opens — step through. Your health IS the tank: it creases, tears, then crumples.',
+      'That’s it. Go make a mess. ✷ (Esc / P mid-run for the full legend.)',
     ],
   },
 ];

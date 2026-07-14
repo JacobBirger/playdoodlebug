@@ -31,6 +31,31 @@ describe('UGC injection', () => {
     expect(game.state.grid[0]![0]).toBe(2); // border is tape
   });
 
+  it('the player spawns at the AUTHORED spawn marker (mapped through the centring offset)', () => {
+    const r = emptyRoom();
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[8]![8] = Tile.Tear;
+    r.tiles[1]![3] = Tile.Spawn; // author marks a spawn away from the centre
+    const game = createGame(1, COLS, ROWS, CELL);
+    stampSerializedRoom(game.state, serializeRoom(r), 'spawner', makeRng(7));
+    // room is centred at offset ((COLS-ROOM_COLS)/2, (ROWS-ROOM_ROWS)/2); the marker maps through it
+    const offX = Math.max(1, Math.floor((COLS - ROOM_COLS) / 2));
+    const offY = Math.max(1, Math.floor((ROWS - ROOM_ROWS) / 2));
+    const gx = offX + 3;
+    const gy = offY + 1;
+    expect(game.state.player.x).toBe(gx * CELL + CELL / 2);
+    expect(game.state.player.y).toBe(gy * CELL + CELL / 2);
+  });
+
+  it('a room WITHOUT a spawn marker falls back to the grid centre (legacy rooms)', () => {
+    const game = createGame(1, COLS, ROWS, CELL);
+    stampSerializedRoom(game.state, sampleRoom(), 'legacy', makeRng(7)); // sampleRoom has no spawn
+    const pcx = Math.floor(COLS / 2);
+    const pcy = Math.floor(ROWS / 2);
+    expect(game.state.player.x).toBe(pcx * CELL + CELL / 2);
+    expect(game.state.player.y).toBe(pcy * CELL + CELL / 2);
+  });
+
   it('the exit appears at the AUTHORED tear once a community room is cleared', () => {
     const game = createGame(1, COLS, ROWS, CELL);
     stampSerializedRoom(game.state, sampleRoom(), 'snoozer', makeRng(7));

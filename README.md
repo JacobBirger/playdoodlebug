@@ -32,11 +32,13 @@ Today's shared four-page dungeon. Everyone gets the same seed, so everyone plays
 
 The board is a **fixed size on every device** — a phone and a computer play the exact same arena (it just scales to fit the screen), so a room you draw in the editor looks identical for everyone.
 
-**The loop:** clear a room of enemies → a *tear* opens in the page → step through to the next room. Each floor is a different sheet of paper with N enemy rooms, one **Barracks** (peel one of three sticky-notes — a new pen or a stat), and a **Boss** that gates the next page; survive all four pages to reach **The Hand**.
+**The loop:** clear a room of enemies → a *tear* opens in the page → step through to the next room. Each floor is a different sheet of paper with N enemy rooms, one **Barracks** (peel one of three sticky-notes — a new pen or a stat), and a **Boss** that gates the next page; survive all four pages to reach **The Hand**. Every new room **holds its breath for a beat** as you arrive (a brief *"ready…"* pause where nothing moves) so you can read the layout before the fight starts.
 
 Your **live score** ticks at the top of the screen the whole run (depth-dominant, with a time bonus that bleeds down and a style bonus that pops on flashy kills). Clear a room and it jumps a full band with a chime and a flash — you always know exactly where you stand.
 
-Your health is the tank itself (you start at **5**): it creases, tears, then crumples. Beat a boss and it drops a **health pickup** — walk over it to patch a hole (up to your max). Every stat you pick up is **drawn onto the tank** (racing stripes = speed, a protractor = ricochets), so your whole build reads at a glance — and makes a good screenshot.
+**Watch any run on the leaderboard.** Every score is verified by the server *re-simulating the run from its input replay* (the sim is fully deterministic), and that same replay powers **ghost playback**: tap **▶** on any leaderboard row to watch that player's best run of the day, frame for frame — see exactly how the #1 handled the pages that crumpled you.
+
+Your health is the tank itself (you start at **5**): it creases, tears, then crumples. Every hit **flashes the edges of the screen red** so you always feel a wound land, even mid-scramble. Beat a boss and it drops a **health pickup** — walk over it to patch a hole (up to your max). Every stat you pick up is **drawn onto the tank** (racing stripes = speed, a protractor = ricochets), so your whole build reads at a glance — and makes a good screenshot.
 
 Rooms are composed, not random: each one is filled to a **difficulty budget** for its page, and enemies are placed deliberately — turrets and spawners dug into corners behind cover, ambushers lurking in pencil-smudge, roving packs on patrol.
 
@@ -106,7 +108,7 @@ Three concerns are kept strictly separate so the simulation is deterministic and
 ```
 src/
   shared/sim/   PURE simulation — no DOM, no Devvit. update(game, input) is a fixed-timestep,
-                fully deterministic step (same seed + inputs => identical frames). 100+ headless tests.
+                fully deterministic step (same seed + inputs => identical frames). 260+ headless tests.
   shared/       cross-side types: palette, daily seed, community-room model + (de)serialization.
   client/       canvas render (hand-drawn "boil" primitives, sprites, HUD, bosses), input
                 (keyboard/mouse + twin-stick touch), juice (shake + synth SFX + procedural music),
@@ -135,4 +137,4 @@ Determinism is the backbone: it's what lets the Daily Doodle give everyone an id
 
 ---
 
-*Built for Reddit's "Fun & Games with Devvit Web" hackathon. "Doodlebug" was WWII slang for the V-1 flying bomb — a weapon **and** a scribble. That double meaning is the whole pitch.*
+*Built for Reddit's "Games with a Hook" hackathon (Devvit Web). "Doodlebug" was WWII slang for the V-1 flying bomb — a weapon **and** a scribble. That double meaning is the whole pitch.*

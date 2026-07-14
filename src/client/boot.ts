@@ -11,7 +11,7 @@ import { renderScene } from './render/scene';
 import { DEFEAT_FRAMES, type Loadout } from './render/cosmetics';
 import { createGame, createTestGame, type Game, type PoolRoom } from '../shared/sim/state';
 import { update, refitRoom } from '../shared/sim/update';
-import { Phase, Mode, RoomKind, type Input, type ModeId } from '../shared/sim/types';
+import { Phase, Mode, RoomKind, emptyInput, type Input, type ModeId } from '../shared/sim/types';
 import { usesMagazine } from '../shared/sim/constants';
 import { barracksCardRects, altarCardRects, type CardRect } from './render/hud';
 import { computeScore, type RunScore } from '../shared/sim/score';
@@ -31,6 +31,20 @@ const GRID_ROWS = ROOM_ROWS + 2;
 const SIM_DT = 1000 / 60; // fixed 60Hz sim
 const MAX_STEPS = 5; // clamp catch-up after a stall so we never spiral
 
+/** Live position + transport of a ghost playback, pushed to the host each frame for the scrub bar. */
+export type GhostStatus = {
+  /** current sim frame (0-based) */
+  frame: number;
+  /** total frames in the run */
+  total: number;
+  /** true while the ghost is paused */
+  paused: boolean;
+  /** playback rate multiplier (1 / 2 / 4) */
+  speed: number;
+  /** true once the run has finished (reached its end) */
+  ended: boolean;
+};
+
 export type GameHandle = {
   stop: () => void;
   setMuted: (m: boolean) => void;
@@ -38,6 +52,12 @@ export type GameHandle = {
   setPaused: (p: boolean) => void;
   /** update the equipped cosmetic loadout + drawn emblem live (after the async shop fetch resolves) */
   setLoadout: (l: Loadout | undefined, emblem?: string | null) => void;
+  /** GHOST transport: toggle pause on the current playback (no-op for a live run). */
+  ghostTogglePause: () => void;
+  /** GHOST transport: set the playback speed (1 / 2 / 4). No-op for a live run. */
+  ghostSetSpeed: (speed: number) => void;
+  /** GHOST transport: seek by `deltaSeconds` (±). Re-simulates deterministically. No-op live. */
+  ghostSeek: (deltaSeconds: number) => void;
 };
 
 type Dims = { cols: number; rows: number; cell: number; w: number; h: number };
@@ -122,6 +142,17 @@ export type BootOptions = {
   onRunEnd?: (score: RunScore, replay: string) => void;
   /** called when a fresh run begins after a restart (dismiss the results overlay) */
   onRunStart?: () => void;
+  /**
+   * GHOST PLAYBACK — re-run someone's finished run from its decoded input stream (the leaderboard
+   * "watch this run"). The sim steps with these SCRIPTED inputs instead of live input; nothing is
+   * captured, banked, or submitted. seed/mode/pool come from the same options as a live run; the
+   * grid dims come from the replay header (buildRoom depends on them).
+   */
+  ghost?: { inputs: Input[]; cols: number; rows: number; cell: number } | undefined;
+  /** called once when a ghost playback finishes (the run ended or its input stream ran out) */
+  onGhostEnd?: () => void;
+  /** called each frame during ghost playback with the current position + transport state (scrub bar) */
+  onGhostStatus?: (status: GhostStatus) => void;
 };
 
 export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHandle => {
@@ -147,11 +178,56 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   const boil = makeBoil(reduced);
 
   let dims = computeDims(window.innerWidth, window.innerHeight);
+  const ghost = opts.ghost;
+  // ghost playback replays at the dims recorded in the replay header — buildRoom depends on them,
+  // so the board must match the original run exactly (they equal the fixed board on current replays).
+  if (ghost) {
+    dims = {
+      cols: ghost.cols,
+      rows: ghost.rows,
+      cell: ghost.cell,
+      w: ghost.cols * ghost.cell,
+      h: ghost.rows * ghost.cell,
+    };
+    canvas.width = dims.w;
+    canvas.height = dims.h;
+  }
   const seed = opts.seed ?? FALLBACK_SEED;
-  const game: Game = opts.testRoom
+  // `game` is reassignable ONLY for ghost seeking, which rebuilds a fresh sim and fast-forwards to
+  // the seek target (a deterministic sim can't step backwards, so a rewind = replay-from-zero).
+  let game: Game = opts.testRoom
     ? createTestGame(opts.testRoom, dims.cols, dims.rows, dims.cell)
     : createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? [], opts.mode ?? Mode.Daily);
   let runEnded = false; // fire onRunEnd exactly once per run
+  let ghostIdx = 0; // next scripted input to feed during ghost playback
+  let ghostDone = false; // onGhostEnd fired exactly once
+  let ghostSpeed = 1; // playback rate (1 / 2 / 4)
+  let ghostPaused = false; // ghost-local pause (distinct from the overlay `paused`)
+
+  // GHOST SEEK: rebuild the sim from frame 0 and fast-forward to `targetIdx` scripted inputs. Because
+  // the sim is deterministic, this reproduces the exact state the run was in at that frame. Used for
+  // both the ±10s skip and clamping. Clears the run-ended/defeat state if we seek back before the end.
+  const ghostSeekTo = (targetIdx: number): void => {
+    if (!ghost) return;
+    const target = Math.max(0, Math.min(ghost.inputs.length, targetIdx));
+    // rebuild a fresh sim at the SAME seed/dims/pool the playback booted with
+    game = createGame(seed, dims.cols, dims.rows, dims.cell, opts.pool ?? [], opts.mode ?? Mode.Daily);
+    for (let i = 0; i < target; i++) update(game, ghost.inputs[i] ?? emptyInput());
+    ghostIdx = target;
+    // re-open playback if we rewound out of the end state; reset the death animation + juice baseline
+    runEnded = false;
+    ghostDone = false;
+    deathBoilFrame = null;
+    pendingRunEnd = null;
+    hitStop = 0;
+    prevSnap = snapshot(game.state);
+    acc = 0;
+    if (game.state.phase === Phase.Dead || game.state.phase === Phase.Won) {
+      // seeking exactly to/onto the end: mark it done without replaying the defeat animation
+      runEnded = true;
+      ghostDone = true;
+    }
+  };
 
   // ── ink replay capture: every Input the sim consumes this run, for the server's re-sim bank ──
   let replayInputs: Input[] = [];
@@ -170,7 +246,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   // (#doodle max-width/height: 100vw/vh) just scales it to fit. This keeps the run deterministic so its
   // ink still banks (no refitRoom → no replay invalidation), and lets a player rotate mid-run without
   // penalty (it merely letterboxes until the next run, which picks up the new orientation).
-  let dimsLocked = false;
+  let dimsLocked = !!ghost; // ghost playback locks its board from the first frame (dims set above)
   // Cap the canvas's ON-SCREEN size to the actual VISUAL viewport (visualViewport, not 100vw/100vh —
   // those use the layout viewport, which in Reddit's mobile webview is taller than what's visible, so
   // the board's top/bottom got clipped). Preserves the canvas aspect (only max-* set), so the WHOLE
@@ -233,6 +309,9 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
   let raf = 0;
   let running = true;
   let paused = false; // pause overlay up: hold the sim clock (like the title freeze) so time/replay don't advance
+  // hit-stop: render frames left to hold the sim for (set by applyJuice on kills/hurt/boss-down).
+  // Purely presentational — the sim simply doesn't step, exactly like pause, so replays stay 1:1.
+  let hitStop = 0;
   let lastSim = performance.now();
   let acc = 0;
 
@@ -320,36 +399,83 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     // Freeze the whole sim until the player engages: while the title is up, the world must NOT tick
     // (otherwise enemies wander/fire and bullets fly before the run has begun). Don't accumulate time
     // either, so engaging starts a clean run with no burst of catch-up steps.
-    if (input.started() && !paused) {
+    const engaged = ghost ? true : input.started(); // ghosts play themselves — no title gate
+    // a ghost is "running" unless it's paused via the transport; live runs use the overlay `paused`.
+    const active = ghost ? !ghostPaused : !paused;
+    // ghost fast-forward needs a bigger step budget than a live run (which caps catch-up to avoid a
+    // spiral); at 4× we want up to 4 sim steps per render frame. Live runs keep the anti-spiral clamp.
+    const maxSteps = ghost ? MAX_STEPS * ghostSpeed : MAX_STEPS;
+    if (engaged && active) {
       if (!dimsLocked) dimsLocked = true; // first live frame — freeze the arena (see applySize)
-      acc += now - lastSim;
-      while (acc >= SIM_DT && steps < MAX_STEPS) {
-        const sampled = input.sample();
+      // ghost speed scales sim-time: 2×/4× accumulate that many multiples of real elapsed time.
+      acc += (now - lastSim) * (ghost ? ghostSpeed : 1);
+      // hit-stop: hold the sim for a few render frames after a heavy beat (kill / hurt / boss down).
+      // Drop the accumulated time so resuming doesn't burst-step to catch up — the freeze IS the point.
+      if (hitStop > 0) {
+        hitStop--;
+        acc = 0;
+      }
+      while (acc >= SIM_DT && steps < maxSteps) {
+        // ghost playback: feed the scripted stream; when it runs out, freeze rather than let the
+        // world tick on with a vacant tank (the stream ends exactly where the original run did).
+        if (ghost && ghostIdx >= ghost.inputs.length) break;
+        const sampled = ghost ? (ghost.inputs[ghostIdx++] ?? emptyInput()) : input.sample();
         // capture only while a run is live (not after death/win) so the stream maps 1:1 to sim ticks
-        if (game.state.phase === Phase.Playing || game.state.phase === Phase.Barracks) {
+        if (!ghost && (game.state.phase === Phase.Playing || game.state.phase === Phase.Barracks)) {
           replayInputs.push(sampled);
         }
         update(game, sampled);
         acc -= SIM_DT;
         steps++;
       }
-      if (steps === MAX_STEPS) acc = 0; // dropped frames: resync rather than spiral
+      if (steps === maxSteps) acc = 0; // dropped frames: resync rather than spiral
     } else {
-      acc = 0; // hold the clock at zero until the player starts
+      acc = 0; // hold the clock at zero until the player starts / while paused
     }
     lastSim = now;
 
+    // push the ghost's transport state to the host every frame (drives the scrub bar / buttons)
+    if (ghost) {
+      opts.onGhostStatus?.({
+        frame: ghostIdx,
+        total: ghost.inputs.length,
+        paused: ghostPaused,
+        speed: ghostSpeed,
+        ended: ghostDone,
+      });
+    }
+
+    // ghost stream exhausted without the sim reaching Dead/Won (shouldn't happen for a banked run,
+    // but a truncated replay must still surface the "finished" state exactly once)
+    if (ghost && !ghostDone && ghostIdx >= ghost.inputs.length) {
+      ghostDone = true;
+      opts.onGhostEnd?.();
+    }
+
     // juice: diff this frame's snapshot against the last and emit shake + sfx
-    if (steps > 0 && input.started()) {
+    if (steps > 0 && engaged) {
       const cur = snapshot(game.state);
-      applyJuice(prevSnap, cur, shake, sfx, music);
+      hitStop = Math.max(hitStop, applyJuice(prevSnap, cur, shake, sfx, music));
       prevSnap = cur;
     }
     tickShake(shake);
 
     // capture the end-of-run exactly once when the run reaches Dead/Won
     const phase = game.state.phase;
-    if (!runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
+    if (ghost && !runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
+      // ghost playback: no encoding, banking, or results — just play the defeat animation (deaths)
+      // and tell the host the show is over so it can flip the banner to "run finished".
+      runEnded = true;
+      sfx.buzz(false);
+      if (phase === Phase.Dead) {
+        music.setTrack(null);
+        deathBoilFrame = boil.frame;
+      }
+      if (!ghostDone) {
+        ghostDone = true;
+        opts.onGhostEnd?.();
+      }
+    } else if (!runEnded && (phase === Phase.Dead || phase === Phase.Won)) {
       runEnded = true;
       sfx.buzz(false);
       // silence the looping music the instant of death — cut it here so it's immediate even on a frame
@@ -405,7 +531,7 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     ctx.save();
     ctx.translate(shake.x, shake.y);
     renderScene(ctx, boil, game.state, {
-      started: input.started(),
+      started: engaged,
       suppressEndText: true,
       loadout,
       emblemData,
@@ -418,12 +544,15 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     // knob tracks the thumb; tap zones are handed to input so a tap latches the matching action.
     if (padCtx) {
       padCtx.clearRect(0, 0, padCanvas.width, padCanvas.height);
-      const pads = input.pads();
-      if (pads) {
-        drawPad(padCtx, pads.move, '#1f2a52');
-        drawPad(padCtx, pads.aim, '#d2503e');
+      if (!ghost) {
+        // a ghost plays itself — no pads, no tap zones (live input is ignored during playback)
+        const pads = input.pads();
+        if (pads) {
+          drawPad(padCtx, pads.move, '#1f2a52');
+          drawPad(padCtx, pads.aim, '#d2503e');
+        }
+        input.setTapZones(input.touchActive() ? mobileUI(padCtx, game.state) : []);
       }
-      input.setTapZones(input.touchActive() ? mobileUI(padCtx, game.state) : []);
     }
 
     raf = requestAnimationFrame(frame);
@@ -446,6 +575,25 @@ export const boot = (canvas: HTMLCanvasElement, opts: BootOptions = {}): GameHan
     setLoadout: (l: Loadout | undefined, emblem?: string | null) => {
       loadout = l;
       if (emblem !== undefined) emblemData = emblem;
+    },
+    ghostTogglePause: () => {
+      if (!ghost) return;
+      ghostPaused = !ghostPaused;
+      lastSim = performance.now(); // avoid a catch-up burst on resume
+      acc = 0;
+      sfx.buzz(false);
+      music.setMuted(ghostPaused || sfx.muted); // silence the loop while paused
+    },
+    ghostSetSpeed: (speed: number) => {
+      if (!ghost) return;
+      ghostSpeed = speed === 2 || speed === 4 ? speed : 1;
+      lastSim = performance.now();
+      acc = 0;
+    },
+    ghostSeek: (deltaSeconds: number) => {
+      if (!ghost) return;
+      ghostSeekTo(ghostIdx + Math.round(deltaSeconds * 60)); // 60Hz sim
+      lastSim = performance.now();
     },
     stop: () => {
       running = false;

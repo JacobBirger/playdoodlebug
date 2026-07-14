@@ -165,6 +165,27 @@ body,
   font-size: 14px;
   color: var(--margin);
 }
+/* ghost replays: the ▶ watch button on a leaderboard row + the "no ghost yet" notice */
+.lb-watch {
+  border: 1.5px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.lb-watch:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.lb-watch-msg {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--graphite);
+  font-style: italic;
+}
 .overlay-again {
   margin-top: 16px;
   width: 100%;
@@ -408,6 +429,40 @@ body,
   color: var(--graphite);
   margin: 4px 0 0;
 }
+/* the live daily strip on the splash: today's date, top 3, player count — a sticky-note on the card */
+.splash-live {
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin: 0 0 6px;
+  transform: rotate(0.6deg);
+  max-width: min(86vw, 340px);
+}
+.splash-date {
+  font-size: 13px;
+  color: var(--graphite);
+  margin: 0 0 4px;
+}
+.splash-top {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  color: var(--ink);
+  text-align: left;
+}
+.splash-top li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.splash-count {
+  font-size: 13px;
+  color: var(--margin);
+  margin: 4px 0 0;
+}
 
 /* testing-your-room banner */
 .test-banner {
@@ -427,6 +482,103 @@ body,
   font-size: 14px;
   color: var(--ink);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+/* ---- ghost playback transport (watching a leaderboard run) ---- */
+.ghost-bar {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(340px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.ghost-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+.ghost-bar-end {
+  color: var(--margin);
+}
+.ghost-stop {
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.ghost-stop:hover {
+  color: var(--margin);
+}
+.ghost-scrub {
+  height: 6px;
+  background: var(--grid);
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.ghost-scrub-fill {
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.1s linear;
+}
+.ghost-time {
+  font-size: 12px;
+  color: var(--graphite);
+  text-align: center;
+  letter-spacing: 0.5px;
+}
+.ghost-time-sep {
+  opacity: 0.5;
+}
+.ghost-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ghost-btn {
+  border: 1.5px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 6px;
+  font-family: 'Patrick Hand', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.ghost-btn:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.ghost-btn-play {
+  min-width: 34px;
+  font-size: 15px;
+}
+.ghost-speeds {
+  display: flex;
+  gap: 4px;
+  margin-left: 4px;
+}
+.ghost-speed.on {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .editor-card {

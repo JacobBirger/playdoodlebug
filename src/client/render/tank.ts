@@ -221,6 +221,49 @@ export const drawTankAmmo = (
   }
 };
 
+/** Amber the glue-gunner already uses for its reservoir + shots — the "you're gummed" tell colour. */
+const GLUE_AMBER = 'rgba(210,170,70,0.85)';
+
+/**
+ * GLUE indicator: while the player is gummed (`p.glue > 0`, movement slowed), ring the hull with amber
+ * glue drips so it's obvious the tank is stuck. Disappears the instant the glue timer runs out (back to
+ * normal speed). Presentation-only — reads `p.glue` from the sim, never writes it. Drawn in world space
+ * (no hull rotation) so the drips always hang "down"/around the tank.
+ */
+export const drawGlueIndicator = (
+  ctx: CanvasRenderingContext2D,
+  b: Boil,
+  p: Player,
+  x: number,
+  y: number
+): void => {
+  if (p.glue <= 0) return;
+  ctx.save();
+  // a soft amber glow washing the hull so the whole tank reads "stuck", plus a few drip globs around it
+  ctx.fillStyle = GLUE_AMBER;
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  ctx.arc(x, y, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // drip globs that wobble a touch (uses the frame for a lazy ooze; presentation, non-deterministic ok)
+  ctx.strokeStyle = 'rgba(138,101,54,0.9)'; // PALETTE.boardLine — the glue outline
+  ctx.lineWidth = 1.4;
+  const drips = 6;
+  for (let i = 0; i < drips; i++) {
+    const a = (i / drips) * Math.PI * 2;
+    const wob = Math.sin(b.frame * 0.08 + i) * 1.5;
+    const dx = x + Math.cos(a) * 16;
+    const dy = y + Math.sin(a) * 14 + 2 + wob;
+    const r = 3 + Math.sin(b.frame * 0.06 + i * 1.7) * 1;
+    ctx.beginPath();
+    ctx.arc(dx, dy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+};
+
 /**
  * SCORCH fuel bar floated above the tank: full when topped up, draining as you flame, refilling when
  * you let go. Goes red while locked (ran dry — must fully recharge before it'll fire again).

@@ -337,7 +337,7 @@ export const FLOOR_DIFFICULTY: readonly (readonly [number, number])[] = [
   [10, 18], // The Margins
   [15, 22], // Detention
   [20, 25], // The Box Fort
-  [25, 28], // The Last Page
+  [22, 26], // The Last Page
 ];
 
 /** Extra budget points added per INFINITE-NOTEBOOK section, on top of the Last Page band. */
@@ -660,6 +660,13 @@ export const LAMINATION_LAYERS = 3;
 
 /** Frames the "new page" transition card lingers when entering a floor (~2.3s at 60Hz). */
 export const FLOOR_INTRO_FRAMES = 140;
+
+/**
+ * Frames every room "holds its breath" on entry (0.5s at 60Hz): the player can't move/aim/shoot and no
+ * enemy moves, fires, or acts — a beat to read the room after stepping through a tear. Applies to EVERY
+ * room (each enemy room, Barracks, Altar, boss, the Cover), set in loadCurrentRoom.
+ */
+export const ROOM_FREEZE_FRAMES = 30;
 
 /** The red margin rule's position (cells from the left) — shared by sim hazard + paper render. */
 export const MARGIN_CELLS = 1.5;

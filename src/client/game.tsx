@@ -2,7 +2,7 @@ import './index.css';
 
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { boot, type GameHandle } from './boot';
+import { boot, type GameHandle, type GhostStatus } from './boot';
 import { trpc } from './trpc';
 import { RoomEditor } from './RoomEditor';
 import { RoomGallery } from './RoomGallery';
@@ -14,6 +14,7 @@ import { TankAvatar } from './TankAvatar';
 import type { CosmeticProfile } from '../shared/ink';
 import type { RunScore } from '../shared/sim/score';
 import { shareLine } from '../shared/sim/score';
+import { decodeReplay, type Replay } from '../shared/sim/replay';
 import { Mode, type ModeId } from '../shared/sim/types';
 import type { LeaderboardView } from '../shared/daily';
 import type { CosmeticSlotId } from '../shared/cosmetics';
@@ -64,6 +65,12 @@ export const App = () => {
   const [shareState, setShareState] = useState<'idle' | 'sharing' | 'shared' | 'error'>('idle');
   // null = the mode menu is up (no game booted yet); otherwise the chosen game mode is running
   const [mode, setMode] = useState<ModeId | null>(null);
+  // GHOST playback: when set, the canvas replays this player's best verified run of the day.
+  // The replay is DECODED at fetch time (watchRun) so the boot effect below can't fail mid-mount.
+  const [ghost, setGhost] = useState<{ author: string; run: Replay; pool: { author: string; data: string }[] } | null>(null);
+  const [ghostOver, setGhostOver] = useState(false); // the watched run has finished playing
+  const [watchMsg, setWatchMsg] = useState<string | null>(null); // "no ghost yet" notice on the board
+  const [ghostStatus, setGhostStatus] = useState<GhostStatus | null>(null); // live transport (scrub bar)
   // when set, the canvas runs a single-room sandbox testing this authored room (editor preview)
   const [testRoomData, setTestRoomData] = useState<string | null>(null);
   // the room being authored (lifted here so it survives editor -> test -> editor), and the exact
@@ -81,6 +88,28 @@ export const App = () => {
     if (testRoomData) {
       // sandbox: no daily fetch, no score submission — just play the authored room
       handle = boot(canvas, { testRoom: testRoomData });
+      handle.setMuted(muted);
+      handleRef.current = handle;
+      return () => {
+        cancelled = true;
+        handle?.stop();
+        handleRef.current = null;
+      };
+    }
+
+    if (ghost) {
+      // GHOST playback: replay a verified run from its (already decoded) input stream. Everything
+      // the sim needs (seed/mode/dims) is in the replay header; the pool it was played against
+      // came with it from the server.
+      const run = ghost.run;
+      handle = boot(canvas, {
+        seed: run.seed,
+        mode: run.mode,
+        pool: run.mode === Mode.Infinite ? [] : ghost.pool,
+        ghost: { inputs: run.inputs, cols: run.cols, rows: run.rows, cell: run.cell },
+        onGhostEnd: () => setGhostOver(true),
+        onGhostStatus: (s) => setGhostStatus(s),
+      });
       handle.setMuted(muted);
       handleRef.current = handle;
       return () => {
@@ -175,7 +204,7 @@ export const App = () => {
     };
     // muted is applied imperatively below; re-booting on mute would restart the run
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [testRoomData, mode]);
+  }, [testRoomData, mode, ghost]);
 
   // apply mute changes to the running game without re-booting
   useEffect(() => {
@@ -231,13 +260,41 @@ export const App = () => {
       if (e.key !== 'Escape' && e.key !== 'p' && e.key !== 'P') return;
       if (mode === null || testRoomData || tutorialOpen || shopOpen || bestiaryOpen || gallery || editing)
         return;
+      if (ghost) return; // ghost playback owns the keyboard — see the transport handler below
       if (result) return; // results overlay up — Esc shouldn't pause a finished run
       e.preventDefault();
       setPaused((v) => !v);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, testRoomData, tutorialOpen, shopOpen, bestiaryOpen, gallery, editing, result]);
+  }, [mode, testRoomData, tutorialOpen, shopOpen, bestiaryOpen, gallery, editing, result, ghost]);
+
+  // GHOST keyboard transport: Space/P/K pause, ← / → seek ±10s, Esc stops watching (no live input to
+  // collide with — the ghost drives itself). Guarded on `ghost` so it's inert during normal play.
+  useEffect(() => {
+    if (!ghost) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === ' ' || e.key === 'k' || e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        handleRef.current?.ghostTogglePause();
+      } else if (e.key === 'ArrowLeft' || e.key === 'j') {
+        e.preventDefault();
+        handleRef.current?.ghostSeek(-10);
+        setGhostOver(false);
+      } else if (e.key === 'ArrowRight' || e.key === 'l') {
+        e.preventDefault();
+        handleRef.current?.ghostSeek(10);
+        setGhostOver(false);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setGhost(null);
+        setGhostOver(false);
+        setGhostStatus(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ghost]);
 
   // dismiss the first-run tutorial: flag the server so it never auto-shows again, then play.
   const finishTutorial = (): void => {
@@ -270,6 +327,42 @@ export const App = () => {
   const dismiss = (): void => {
     setResult(null);
     setBoard(null);
+  };
+
+  // GHOST: fetch a player's stored best verified run of the day and start watching it (the ▶ on a
+  // leaderboard row). Ghosts exist only for runs banked since the feature shipped — say so nicely.
+  const watchRun = (username: string): void => {
+    setWatchMsg(null);
+    void (async () => {
+      try {
+        const g = await trpc.replay.get.query({ username });
+        if (!g) {
+          setWatchMsg(`u/${username} has no watchable run yet today`);
+          return;
+        }
+        const run = decodeReplay(g.replay); // decode HERE so a malformed ghost never reaches boot
+        setResult(null);
+        setBoard(null);
+        setGhostOver(false);
+        setGhostStatus(null);
+        setGhost({ author: username, run, pool: g.pool });
+      } catch {
+        setWatchMsg('could not fetch that run — try again');
+      }
+    })();
+  };
+
+  // GHOST transport: forwarded to the boot handle (which owns the deterministic re-sim on seek).
+  const stopWatching = (): void => {
+    setGhost(null);
+    setGhostOver(false);
+    setGhostStatus(null);
+  };
+  const ghostTogglePause = (): void => handleRef.current?.ghostTogglePause();
+  const ghostSetSpeed = (speed: number): void => handleRef.current?.ghostSetSpeed(speed);
+  const ghostSeek = (deltaSeconds: number): void => {
+    handleRef.current?.ghostSeek(deltaSeconds);
+    setGhostOver(false); // seeking (esp. backward) re-opens playback past the end
   };
 
   const startTest = (data: string): void => {
@@ -312,6 +405,17 @@ export const App = () => {
           ✎ draw a room
         </button>
       </div>
+      {ghost && (
+        <GhostControls
+          author={ghost.author}
+          status={ghostStatus}
+          ended={ghostOver}
+          onTogglePause={ghostTogglePause}
+          onSetSpeed={ghostSetSpeed}
+          onSeek={ghostSeek}
+          onStop={stopWatching}
+        />
+      )}
       {testRoomData && (
         <div className="test-banner">
           <span>testing your room — clear it as many times as you like</span>
@@ -364,6 +468,8 @@ export const App = () => {
           infinite={mode === Mode.Infinite}
           shareState={shareState}
           onShare={shareRun}
+          onWatch={watchRun}
+          watchMsg={watchMsg}
           onDismiss={dismiss}
           onMenu={() => {
             setMode(null);
@@ -385,6 +491,88 @@ export const App = () => {
       {gallery && <RoomGallery onClose={() => setGallery(false)} />}
       {shopOpen && <Shop onClose={() => setShopOpen(false)} />}
       {bestiaryOpen && <Bestiary onClose={() => setBestiaryOpen(false)} />}
+    </div>
+  );
+};
+
+/** mm:ss from a 60Hz sim-frame count. */
+const clock = (frames: number): string => {
+  const total = Math.floor(frames / 60);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+};
+
+/**
+ * GHOST playback transport — pinned above the board while watching a run. Pause/resume, skip ±10s,
+ * 1×/2×/4× speed, a live scrub bar, and stop. All actions forward to the boot handle, which owns the
+ * deterministic re-simulation on seek (the sim can't step backwards, so a rewind replays from zero).
+ */
+const GhostControls = ({
+  author,
+  status,
+  ended,
+  onTogglePause,
+  onSetSpeed,
+  onSeek,
+  onStop,
+}: {
+  author: string;
+  status: GhostStatus | null;
+  ended: boolean;
+  onTogglePause: () => void;
+  onSetSpeed: (speed: number) => void;
+  onSeek: (deltaSeconds: number) => void;
+  onStop: () => void;
+}) => {
+  const frame = status?.frame ?? 0;
+  const total = status?.total ?? 1;
+  const paused = status?.paused ?? false;
+  const speed = status?.speed ?? 1;
+  const pct = total > 0 ? Math.min(100, (frame / total) * 100) : 0;
+
+  return (
+    <div className="ghost-bar">
+      <div className="ghost-bar-top">
+        <span className="ghost-bar-who">
+          👁 u/{author}
+          {ended && <span className="ghost-bar-end"> · finished</span>}
+        </span>
+        <button className="ghost-stop" onClick={onStop} aria-label="stop watching">
+          ✕
+        </button>
+      </div>
+
+      <div className="ghost-scrub" role="progressbar" aria-valuenow={Math.round(pct)}>
+        <div className="ghost-scrub-fill" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="ghost-time">
+        {clock(frame)} <span className="ghost-time-sep">/</span> {clock(total)}
+      </div>
+
+      <div className="ghost-transport">
+        <button className="ghost-btn" onClick={() => onSeek(-10)} aria-label="back 10 seconds">
+          ⏪ 10s
+        </button>
+        <button className="ghost-btn ghost-btn-play" onClick={onTogglePause} aria-label={paused ? 'play' : 'pause'}>
+          {paused ? '▶' : '⏸'}
+        </button>
+        <button className="ghost-btn" onClick={() => onSeek(10)} aria-label="forward 10 seconds">
+          10s ⏩
+        </button>
+        <div className="ghost-speeds" role="group" aria-label="playback speed">
+          {[1, 2, 4].map((sp) => (
+            <button
+              key={sp}
+              className={`ghost-btn ghost-speed ${speed === sp ? 'on' : ''}`}
+              onClick={() => onSetSpeed(sp)}
+              aria-pressed={speed === sp}
+            >
+              {sp}×
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };
@@ -458,6 +646,8 @@ const RunOverlay = ({
   infinite,
   shareState,
   onShare,
+  onWatch,
+  watchMsg,
   onDismiss,
   onMenu,
 }: {
@@ -470,6 +660,8 @@ const RunOverlay = ({
   infinite: boolean;
   shareState: 'idle' | 'sharing' | 'shared' | 'error';
   onShare: () => void;
+  onWatch: (username: string) => void;
+  watchMsg: string | null;
   onDismiss: () => void;
   onMenu: () => void;
 }) => {
@@ -557,6 +749,14 @@ const RunOverlay = ({
                   </span>
                   <span className="lb-depth">depth {e.depth}</span>
                   <span className="lb-time">{e.seconds}s</span>
+                  <button
+                    className="lb-watch"
+                    title={`watch u/${e.username}'s run`}
+                    aria-label={`watch u/${e.username}'s run`}
+                    onClick={() => onWatch(e.username)}
+                  >
+                    ▶
+                  </button>
                 </li>
               ))}
             </ol>
@@ -565,6 +765,7 @@ const RunOverlay = ({
                 you · #{board.me.rank} · depth {board.me.depth}
               </div>
             )}
+            {watchMsg && <div className="lb-watch-msg">{watchMsg}</div>}
           </div>
         )}
 

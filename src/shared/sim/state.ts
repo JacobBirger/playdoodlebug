@@ -21,6 +21,7 @@ import {
 import {
   PLAYER,
   FLOOR_INTRO_FRAMES,
+  ROOM_FREEZE_FRAMES,
   PENCIL_CLIP_BASE,
   PACT,
   LAMINATION_LAYERS,
@@ -308,6 +309,7 @@ export const createGame = (
     depth: 0,
     phase: Phase.Playing,
     floorIntro: FLOOR_INTRO_FRAMES,
+    roomFreeze: 0, // set per room in loadCurrentRoom (called just below)
     style: emptyStyle(),
     roomAuthor: null,
     tick: 0,
@@ -369,6 +371,10 @@ export const advanceRoom = (game: Game): void => {
     return;
   }
   loadCurrentRoom(game);
+  // hold the new room still for a beat (~1s) so the player can read it after stepping through the tear
+  // before anything moves — the player can't act and no enemy/boss/bullet updates (see update.ts). Armed
+  // ONLY here (a real room advance): the run's FIRST room isn't reached through a tear, so it's live at once.
+  s.roomFreeze = ROOM_FREEZE_FRAMES;
 };
 
 /** Most pens the player can carry at once (Q cycles through them). */
@@ -447,6 +453,7 @@ export const restart = (game: Game): void => {
   s.roomIndex = 0;
   s.depth = 0;
   s.floorIntro = FLOOR_INTRO_FRAMES;
+  s.roomFreeze = 0; // the start room isn't reached through a tear — it's live immediately (like a fresh run)
   s.style = emptyStyle();
   s.tick = 0;
   // a fresh run earns ink from scratch — clear the tallies and any in-flight drops

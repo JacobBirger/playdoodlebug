@@ -4,7 +4,8 @@ import { bossHp, damageBoss, bossVulnerable, damageWorm } from './boss';
 import { makeRng } from './rng';
 import { update } from './update';
 import { emptyInput, BossKind, Cell, PenId, RoomKind, type Bullet } from './types';
-import { setCell } from './world';
+import { setCell, solidAt } from './world';
+import { spawnBoss } from './boss';
 import { BOSS_BASE_HP, ERASER, PLAYER, SCORCH, WORM, DICE_TOWER } from './constants';
 
 const COLS = 20;
@@ -322,6 +323,40 @@ describe('bosses', () => {
         if (cur) expect(Math.floor(cur.segs[0]!.x / CELL)).not.toBe(ahead);
       }
       expect(bounced).toBe(true);
+    });
+
+    it('spawns in open floor even when a wall covers the spawn point (no embedded-worm softlock)', () => {
+      // Regression: scatterClusters could stamp cardboard/tape onto the worm's spawn point, embedding the
+      // head. Since only the head collides and stepWormBody reverts into the wall each frame, the worm
+      // never escaped and couldn't be shot — a softlock. spawnBoss now carves a clear pocket at the head.
+      const game = enterWorm();
+      const s = game.state;
+      // WORST CASE: paint the ENTIRE arena solid tape, then re-spawn the worm on top of it.
+      for (let y = 1; y < s.rows - 1; y++) for (let x = 1; x < s.cols - 1; x++) setCell(s, x, y, Cell.Tape);
+      // re-roll spawns until we get a worm again (the pocket-carve runs inside spawnBoss). The kind roll is
+      // rng-driven, so try seeds until CrayonWorm comes up — each attempt re-paints the wall first.
+      let spawned = false;
+      for (let seed = 1; seed < 2000 && !spawned; seed++) {
+        for (let y = 1; y < s.rows - 1; y++) for (let x = 1; x < s.cols - 1; x++) setCell(s, x, y, Cell.Tape);
+        spawnBoss(s, 0, makeRng(seed));
+        if (s.boss!.kind === BossKind.CrayonWorm) spawned = true;
+      }
+      expect(spawned).toBe(true);
+      const head = s.boss!.worms[0]!.segs[0]!;
+      // the head must NOT be embedded in a wall — the pocket cleared its cell
+      expect(solidAt(s, head.x, head.y)).toBe(false);
+      // and it must actually MOVE (escape) rather than sit reverting into a wall every frame
+      const x0 = s.boss!.worms[0]!.segs[0]!.x;
+      const y0 = s.boss!.worms[0]!.segs[0]!.y;
+      s.player.x = 2 * CELL; // pull the player aside so the head isn't just camping on it
+      s.player.y = 2 * CELL;
+      let moved = false;
+      for (let i = 0; i < 30 && !moved; i++) {
+        update(game, emptyInput());
+        const h = s.boss!.worms[0]?.segs[0];
+        if (h && (h.x !== x0 || h.y !== y0)) moved = true;
+      }
+      expect(moved).toBe(true);
     });
   });
 

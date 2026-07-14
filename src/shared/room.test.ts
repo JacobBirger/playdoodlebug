@@ -26,6 +26,15 @@ const fill = (t: TileId) => {
   return r;
 };
 
+// Player spawn is REQUIRED on every submittable room; drop one on the centre for the fixtures that
+// need to pass the spawn gate (so the later checks — difficulty, reachability — are what's exercised).
+const CX = Math.floor(ROOM_COLS / 2);
+const CY = Math.floor(ROOM_ROWS / 2);
+const withSpawn = <T extends { tiles: TileId[][] }>(r: T, x = CX, y = CY): T => {
+  r.tiles[y]![x] = Tile.Spawn;
+  return r;
+};
+
 describe('community room model', () => {
   it('round-trips through serialize/deserialize', () => {
     const r = emptyRoom();
@@ -65,12 +74,14 @@ describe('community room model', () => {
     r.tiles[5]![5] = Tile.Cardboard;
     r.tiles[5]![6] = Tile.Cardboard;
     r.tiles[8]![8] = Tile.Tear;
+    withSpawn(r);
     expect(validateRoom(r).ok).toBe(true);
   });
 
   it('caps difficulty by VALUE not headcount — over the area budget is rejected', () => {
     const r = emptyRoom(); // Detention, budget 22; scribbles are 3 pts each
     r.tiles[8]![8] = Tile.Tear;
+    withSpawn(r);
     // 8 scribbles = 24 pts > 22 budget (and only 8 enemies, well under any old count cap)
     const spots: Array<[number, number]> = [
       [1, 1],
@@ -92,6 +103,7 @@ describe('community room model', () => {
   it('accepts a room right at the area difficulty budget', () => {
     const r = emptyRoom(); // budget 22; 7 scribbles = 21 pts, just under
     r.tiles[8]![8] = Tile.Tear;
+    withSpawn(r);
     const spots: Array<[number, number]> = [
       [1, 1],
       [1, 3],
@@ -126,6 +138,52 @@ describe('community room model', () => {
     expect(validateRoom(r).ok).toBe(false);
   });
 
+  it('rejects a room with no player spawn', () => {
+    const r = emptyRoom();
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[2]![6] = Tile.EnemyScribble;
+    r.tiles[2]![10] = Tile.EnemyScribble;
+    r.tiles[4]![4] = Tile.EnemyScribble;
+    r.tiles[4]![8] = Tile.EnemyScribble; // 15 pts — clears everything BUT the spawn
+    r.tiles[8]![8] = Tile.Tear;
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/spawn/i);
+  });
+
+  it('rejects more than one player spawn', () => {
+    const r = emptyRoom();
+    r.tiles[2]![2] = Tile.EnemyScribble;
+    r.tiles[2]![6] = Tile.EnemyScribble;
+    r.tiles[2]![10] = Tile.EnemyScribble;
+    r.tiles[4]![4] = Tile.EnemyScribble;
+    r.tiles[4]![8] = Tile.EnemyScribble; // 15 pts
+    r.tiles[8]![8] = Tile.Tear;
+    r.tiles[5]![5] = Tile.Spawn;
+    r.tiles[5]![9] = Tile.Spawn; // a second one
+    const v = validateRoom(r);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/spawn/i);
+  });
+
+  it('reachability originates from the AUTHORED spawn, not the room centre', () => {
+    // enemies + tear clustered in the bottom-right; a spawn placed there can reach them, but a wall
+    // between that cluster and the room centre means a CENTRE spawn could not. So this only passes
+    // because reachability starts from the authored spawn.
+    const r = emptyRoom();
+    // vertical tape wall down column 7 (the centre column) — splits the room left/right
+    for (let y = 0; y < ROOM_ROWS; y++) r.tiles[y]![CX] = Tile.Tape;
+    // everything the player must reach lives on the RIGHT half
+    r.tiles[2]![10] = Tile.EnemyScribble;
+    r.tiles[3]![11] = Tile.EnemyScribble;
+    r.tiles[4]![12] = Tile.EnemyScribble;
+    r.tiles[6]![10] = Tile.EnemyScribble;
+    r.tiles[7]![12] = Tile.EnemyScribble; // 15 pts
+    r.tiles[8]![11] = Tile.Tear;
+    r.tiles[5]![11] = Tile.Spawn; // spawn on the RIGHT half, with the cluster
+    expect(validateRoom(r).ok).toBe(true);
+  });
+
   it('rejects a tear walled off behind tape (exit unreachable)', () => {
     const r = emptyRoom();
     r.tiles[6]![8] = Tile.EnemyScribble; // reachable enemies out in the open (clear the difficulty floor)
@@ -133,6 +191,7 @@ describe('community room model', () => {
     r.tiles[6]![12] = Tile.EnemyScribble;
     r.tiles[8]![8] = Tile.EnemyScribble;
     r.tiles[8]![10] = Tile.EnemyScribble; // 5 × 3 = 15 pts, so reachability is the only failure
+    withSpawn(r); // spawn in the open centre — the tear is what's unreachable
     // box the tear into the top-left corner with tape
     for (let i = 0; i < 4; i++) {
       r.tiles[3]![i] = Tile.Tape;
@@ -217,6 +276,7 @@ describe('community room model', () => {
     r.tiles[6]![11] = Tile.EnemyScribble;
     r.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +4 = 22 pts
     r.tiles[8]![8] = Tile.Tear;
+    withSpawn(r);
     expect(validateRoom(r).ok).toBe(true);
   });
 
@@ -278,6 +338,7 @@ describe('community room model', () => {
     ok.tiles[6]![11] = Tile.EnemyScribble;
     ok.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +3 = 21 pts
     ok.tiles[8]![8] = Tile.Tear;
+    withSpawn(ok);
     expect(validateRoom(ok).ok).toBe(true);
 
     const bad = emptyRoom(0);
@@ -339,15 +400,16 @@ describe('community room model', () => {
   });
 
   it('accepts exactly ONE black tank in the Last Page', () => {
-    const r = emptyRoom(3); // Last Page band [25..28]; black tank is 8 pts
+    const r = emptyRoom(3); // Last Page band [22..26]; black tank is 8 pts
     r.tiles[2]![2] = Tile.EnemyBlackTank; // 8
     r.tiles[3]![6] = Tile.EnemyScribble;
     r.tiles[3]![10] = Tile.EnemyScribble;
     r.tiles[6]![3] = Tile.EnemyScribble;
     r.tiles[6]![7] = Tile.EnemyScribble;
     r.tiles[6]![11] = Tile.EnemyScribble;
-    r.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +8 = 26 pts, inside [25..28]
+    r.tiles[9]![6] = Tile.EnemyScribble; // 6 × 3 = 18, +8 = 26 pts, inside [22..26]
     r.tiles[8]![8] = Tile.Tear;
+    withSpawn(r);
     expect(validateRoom(r).ok).toBe(true);
   });
 
@@ -376,6 +438,7 @@ describe('community room model', () => {
     for (const [dx, dy] of dirs) {
       r.tiles[cy + dy]![cx + dx] = Tile.Cardboard; // breakable ring — still escapable
     }
+    r.tiles[cy]![cx] = Tile.Spawn; // spawn at the centre, inside the breakable ring
     r.tiles[2]![2] = Tile.EnemyScribble;
     r.tiles[2]![6] = Tile.EnemyScribble;
     r.tiles[2]![10] = Tile.EnemyScribble;

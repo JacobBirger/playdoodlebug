@@ -21,7 +21,7 @@ import {
   type Foe,
   type WormBody,
 } from './types';
-import { setCell, cellAt, solidAt, hurtPlayer } from './world';
+import { setCell, cellAt, solidAt, hurtPlayer, clearPocket } from './world';
 
 /** Crayon barrel colours for THE CRAYON WORM — PALETTE keys cycled along a body so it reads as a
  * box of crayons. Only existing palette colours (the Aesthetic Contract) are used. */
@@ -153,6 +153,11 @@ export const spawnBoss = (s: GameState, floor: number, rng: Rng, extraScale = 0)
     boss.x = cx;
     boss.y = s.rows * s.cell * 0.3;
     boss.r = WORM.headR;
+    // The head is the ONLY part that collides (tail links just sample the head's trail). If a cardboard/
+    // tape cluster from scatterClusters lands on the spawn point the head starts embedded, and stepWormBody
+    // keeps reverting into the wall every frame — the worm never escapes and can't be shot (softlock).
+    // Carve a small clear pocket around the head so it always spawns in open floor and can move out.
+    clearPocket(s, boss.x, boss.y, 1);
     boss.worms = [makeWormBody(boss.x, boss.y, Math.PI / 2, WORM.startSegs, hp, 0)];
   } else if (kind === BossKind.Fortress) {
     // four cardboard turrets around the core; the core is shielded while any survive

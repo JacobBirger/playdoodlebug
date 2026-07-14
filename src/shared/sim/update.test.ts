@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from './state';
+import { createGame, advanceRoom } from './state';
 import { update } from './update';
-import { emptyInput, Phase, type Input } from './types';
-import { PLAYER } from './constants';
+import { emptyInput, Phase, FoeKind, type Input } from './types';
+import { PLAYER, ROOM_FREEZE_FRAMES } from './constants';
+import { makeFoe } from './foes';
 import { makeRng } from './rng';
 
 const SEED = 0xc0ffee;
@@ -132,5 +133,45 @@ describe('update() invariants', () => {
       update(game, idle);
     }
     expect(game.state.phase).toBe(Phase.Won);
+  });
+});
+
+describe('room-entry freeze (assess-the-room beat)', () => {
+  it('the run\'s FIRST room is live immediately — no freeze (it is not reached through a tear)', () => {
+    const game = createGame(SEED, COLS, ROWS, CELL);
+    expect(game.state.roomFreeze).toBe(0);
+  });
+
+  it('advancing through a tear arms a ~1s freeze on the new room', () => {
+    const game = createGame(SEED, COLS, ROWS, CELL);
+    advanceRoom(game);
+    expect(game.state.roomFreeze).toBe(ROOM_FREEZE_FRAMES);
+  });
+
+  it('while frozen nothing moves (player OR foes); then the sim goes live', () => {
+    const game = createGame(SEED, COLS, ROWS, CELL);
+    advanceRoom(game); // step into the next room → frozen
+    // a lone grunt near the player so its AI would clearly move it toward the player if the sim ran
+    const s = game.state;
+    s.foes = [makeFoe(FoeKind.Scribble, s.player.x + 4 * CELL, s.player.y, game.rng)];
+    const px0 = s.player.x;
+    const py0 = s.player.y;
+    const foeX0 = s.foes[0]!.x;
+    const foeY0 = s.foes[0]!.y;
+
+    // hold movement + fire for the whole freeze — the player must NOT move and the foe must NOT move
+    const busy: Input = { ...emptyInput(), right: true, down: true, fire: true };
+    for (let i = 0; i < ROOM_FREEZE_FRAMES; i++) update(game, busy);
+    expect(s.player.x).toBe(px0); // frozen in place until the room goes live
+    expect(s.player.y).toBe(py0);
+    expect(s.foes[0]!.x).toBe(foeX0); // the grunt's AI didn't tick either
+    expect(s.foes[0]!.y).toBe(foeY0);
+    expect(s.bullets.length).toBe(0); // fire was ignored — no shot left the barrel
+    expect(s.roomFreeze).toBe(0); // the beat has fully counted down
+
+    // the room is now live: a few ticks of the grunt's AI move it off its start (it hunts the player)
+    for (let i = 0; i < 20; i++) update(game, emptyInput());
+    const foe = s.foes[0];
+    if (foe) expect(foe.x !== foeX0 || foe.y !== foeY0).toBe(true);
   });
 });

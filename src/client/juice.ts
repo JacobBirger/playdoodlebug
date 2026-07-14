@@ -190,6 +190,9 @@ export type JuiceSnapshot = {
   dead: boolean;
   /** enemy rooms cleared — a rise means the score jumped a full band (drives the score-up chime) */
   depth: number;
+  /** player i-frames: rises from 0 to invFrames on EVERY hit (via hurtPlayer). The 0→+ edge is our
+   *  clean "just got hit" signal — catches laminated Cover hits (no hp loss) and excludes the Pact cost. */
+  inv: number;
 };
 
 const FOE_DOODLEBUG = 6; // FoeKind.Doodlebug
@@ -207,6 +210,7 @@ export const snapshot = (s: GameState): JuiceSnapshot => ({
   roomKind: s.roomKind,
   dead: s.phase === Phase.Dead,
   depth: s.depth,
+  inv: s.player.inv,
 });
 
 const countCardboard = (s: GameState): number => {
@@ -233,26 +237,63 @@ export const scorePop = (): number => {
   return t;
 };
 
+/**
+ * DAMAGE FLASH — the "you got hit" red screen-edge vignette pulse (FPS-style). Same module-state shape as
+ * the score pop: `applyJuice` kicks it on the hit edge, the scene reads `damageFlash()` each frame to draw
+ * a red edge glow that fades over ~0.4s. Presentation-only — never touches the sim.
+ */
+const DAMAGE_FLASH_FRAMES = 26;
+let damageFlashFrames = 0;
+export const kickDamageFlash = (): void => {
+  damageFlashFrames = DAMAGE_FLASH_FRAMES;
+};
+/** 0..1 flash strength for this frame (1 = just hit), and advance the timer. Call once per rendered frame. */
+export const damageFlash = (): number => {
+  if (damageFlashFrames <= 0) return 0;
+  const t = damageFlashFrames / DAMAGE_FLASH_FRAMES;
+  damageFlashFrames--;
+  return t;
+};
+
+/**
+ * Hit-stop lengths (in RENDER frames the sim is held for). Presentation-only, like the shake: boot.ts
+ * skips sim steps for the returned count, which is exactly the pause path — the replay stream stays
+ * 1:1 with executed sim ticks, so determinism/banking are untouched. Boss HITS deliberately get no
+ * stop (the SCORCH stream lands many hits per second and would stutter-lock the fight).
+ */
+const STOP_KILL = 3;
+const STOP_HURT = 5;
+const STOP_BOSS_DOWN = 10;
+
 export const applyJuice = (
   prev: JuiceSnapshot,
   cur: JuiceSnapshot,
   shake: Shake,
   sfx: Sfx,
   music: Music
-): void => {
+): number => {
+  let stop = 0;
   if (cur.hp < prev.hp) {
     addShake(shake, 14);
     sfx.hurt();
+    stop = Math.max(stop, STOP_HURT);
   }
+  // "just got hit" edge: i-frames rose from 0 → invFrames (hurtPlayer). Fires on EVERY combat hit,
+  // including a laminated Cover hit that costs no hp — kick the red damage-flash vignette (see scene.ts).
+  if (prev.inv <= 0 && cur.inv > 0) kickDamageFlash();
   if (cur.foes < prev.foes) {
     addShake(shake, 5);
     sfx.hitFoe();
+    stop = Math.max(stop, STOP_KILL);
   }
   if (cur.bossAlive && cur.bossHp < prev.bossHp) {
     addShake(shake, 4);
     sfx.hitFoe();
   }
-  if (prev.bossAlive && !cur.bossAlive) addShake(shake, 22); // boss down
+  if (prev.bossAlive && !cur.bossAlive) {
+    addShake(shake, 22); // boss down
+    stop = Math.max(stop, STOP_BOSS_DOWN);
+  }
   if (cur.bullets > prev.bullets) sfx.shoot();
   if (cur.cardCount < prev.cardCount) sfx.break();
   // score juice: a room cleared → depth rose → the score jumps a full band. Chime + flag the HUD to
@@ -268,4 +309,5 @@ export const applyJuice = (
   // looping area/boss music (idempotent — only swaps when the selected track changes, so a tear into
   // the same area keeps the song playing; bosses override with the boss track; the Altar is silent).
   music.setTrack(trackForState(cur));
+  return stop;
 };
